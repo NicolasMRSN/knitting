@@ -4,6 +4,7 @@
  * Logique pure : pas de pdf.js, pas de DOM, pas d'horloge cachée.
  */
 import type { Frame, Size, View } from '../charts'
+import type { Clip } from './clip'
 
 export interface PatternDocument {
   readonly id: string
@@ -69,7 +70,13 @@ export interface DocumentRepository {
   add(document: PatternDocument, data: ArrayBuffer): Promise<void>
   /** Octets du PDF d'origine, tels qu'ajoutés. */
   data(id: string): Promise<ArrayBuffer | undefined>
+  /** Supprime le document, ses octets et ses captures. */
   remove(id: string): Promise<void>
+  /** Captures de zone d'un document, de la plus ancienne à la plus récente. */
+  listClips(documentId: string): Promise<readonly Clip[]>
+  /** Ajoute ou remplace (renommer) une capture. */
+  saveClip(clip: Clip): Promise<void>
+  removeClip(id: string): Promise<void>
 }
 
 const MIN_RENDER_SCALE = 1

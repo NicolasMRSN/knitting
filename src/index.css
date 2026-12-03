@@ -118,9 +118,12 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .notes-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 2px 0 4px; background: #f6f1ea; border-bottom: 1px solid var(--line); }
 .notes-chips { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .notes-chips::-webkit-scrollbar { display: none; }
+.notes-chips-group { flex: none; display: flex; gap: 6px; }
+.notes-chips-group + .notes-chips-group { padding-left: 6px; border-left: 1px solid var(--line); }
 .chip { flex: none; height: 32px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: #fff; font-size: .8rem; font-weight: 700; white-space: nowrap; color: var(--ink); }
 .chip[aria-pressed='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
 .notes-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 8px; border: 0; background: none; font-size: 1rem; font-weight: 700; color: var(--primary); cursor: pointer; }
+.notes-btn:disabled { opacity: .4; cursor: default; }
 .notes-btn:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
 .notes-body { position: relative; flex: 1; min-height: 0; display: flex; }
 .notes-empty { margin: 0; flex: 1; display: grid; place-items: center; padding: 8px 12px; text-align: center; color: #5b5466; font-size: .85rem; }

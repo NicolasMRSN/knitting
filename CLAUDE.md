@@ -16,6 +16,7 @@ Application web progressive, **local-first et hors ligne**, qui joue le rôle de
 | Mise en forme, « en même temps » | `Counter` de `kind: 'rule'` | « tous les N rangs, K fois », dérivé du rang courant |
 | Motif / répétitions | `Counter` de `kind: 'follow'` avec `every` | Boucle de N rangs + compte des répétitions |
 | Tricot mystère | `PatternDocument[]` | PDF ajoutés au fil des semaines |
+| Capture de zone, « note » | `Clip` | Zone d'une page du PDF (coordonnées normalisées 0–1), affichée à la place de la page dans les notes ; ni image ni copie du PDF (ADR-0003) |
 
 ## Stack (voir `docs/adr/`)
 

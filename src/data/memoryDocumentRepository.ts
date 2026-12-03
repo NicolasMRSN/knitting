@@ -1,4 +1,4 @@
-import type { DocumentRepository, PatternDocument } from '../domain/documents'
+import type { Clip, DocumentRepository, PatternDocument } from '../domain/documents'
 
 /**
  * Dépôt en mémoire : sert aux tests et de secours quand IndexedDB est indisponible
@@ -6,6 +6,7 @@ import type { DocumentRepository, PatternDocument } from '../domain/documents'
  */
 export class MemoryDocumentRepository implements DocumentRepository {
   readonly #documents = new Map<string, { document: PatternDocument; data: ArrayBuffer }>()
+  readonly #clips = new Map<string, Clip>()
 
   async listByProject(projectId: string): Promise<readonly PatternDocument[]> {
     return [...this.#documents.values()]
@@ -24,5 +25,21 @@ export class MemoryDocumentRepository implements DocumentRepository {
 
   async remove(id: string): Promise<void> {
     this.#documents.delete(id)
+    for (const clip of this.#clips.values()) if (clip.documentId === id) this.#clips.delete(clip.id)
+  }
+
+  async listClips(documentId: string): Promise<readonly Clip[]> {
+    return [...this.#clips.values()]
+      .filter((clip) => clip.documentId === documentId)
+      .map((clip) => structuredClone(clip))
+      .sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  async saveClip(clip: Clip): Promise<void> {
+    this.#clips.set(clip.id, structuredClone(clip))
+  }
+
+  async removeClip(id: string): Promise<void> {
+    this.#clips.delete(id)
   }
 }

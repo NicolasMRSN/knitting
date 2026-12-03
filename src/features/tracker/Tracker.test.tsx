@@ -25,7 +25,7 @@ describe('<Tracker />', () => {
     const slider = screen.getByRole('slider', { name: 'Colonne en cours' })
     expect(slider).toHaveAttribute('aria-valuenow', '1')
     slider.focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}')
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
     expect(slider).toHaveAttribute('aria-valuenow', '3')
   })
 

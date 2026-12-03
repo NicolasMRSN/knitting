@@ -1,5 +1,6 @@
 import { memo, useMemo, type ReactNode } from 'react'
 import {
+  colLeft,
   resolveRow,
   runs,
   type Chart,
@@ -72,12 +73,13 @@ export const ChartCells = memo(function ChartCells({
     const fills: ReactNode[] = []
     const symbols: ReactNode[] = []
     const pills: ReactNode[] = []
+    const span = { cols: chart.cols, cellWidth: CELL_WIDTH }
     const colorOf = new Map(markers.map((marker) => [marker.id, marker.color]))
     for (let row = 1; row <= chart.rows; row++) {
       const y = (chart.rows - row) * CELL_HEIGHT
       const resolved = resolveRow(chart, markers, overrides, row)
       resolved.forEach((markerId, index) => {
-        const x = index * CELL_WIDTH
+        const x = colLeft(span, index + 1)
         const color = markerId ? colorOf.get(markerId) : undefined
         if (color) {
           fills.push(
@@ -92,7 +94,7 @@ export const ChartCells = memo(function ChartCells({
         for (const run of runs(resolved)) {
           const label = String(run.length)
           const width = RUN_PILL_PADDING + label.length * RUN_DIGIT_WIDTH
-          const cx = (run.start - 1 + run.length / 2) * CELL_WIDTH
+          const cx = (chart.cols - (run.start - 1 + run.length / 2)) * CELL_WIDTH
           const cy = y + CELL_HEIGHT / 2
           pills.push(
             <g key={`r${row},${run.start}`} className="run-count">

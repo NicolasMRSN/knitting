@@ -6,7 +6,10 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100dvh; }
 main { max-width: 430px; margin: 0 auto; padding: 12px; }
-.tracker h1 { font-size: 1.6rem; margin: 0 0 12px; }
+.tracker { display: grid; gap: 8px; }
+.tracker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tracker h1 { font-size: 1.6rem; margin: 0; }
+.mode-button { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--ink); }
 .tracker small { color: #645d6e; font-size: .85rem; }
 .actions { display: grid; grid-template-columns: 56px 1fr; gap: 8px; }
 .actions button { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; font-weight: 700; }

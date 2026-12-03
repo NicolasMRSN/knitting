@@ -1,0 +1,286 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ChartView } from './ChartView'
+import { DEMO_CHART, DEMO_MARKERS } from './demoChart'
+
+// Conteneur simulé 360 × 520 (src/test-setup.ts) → « tout voir » = 0,3 ; zoom de travail = 1.
+// Au départ (rang 1, colonne 1) la vue est calée en bas à gauche : translate(0px, -728px) scale(1).
+const START = 'translate(0.00px, -728.00px) scale(1.0000)'
+
+const baseProps = {
+  chart: DEMO_CHART,
+  markers: DEMO_MARKERS,
+  row: 1,
+  stitch: 1,
+  mode: 'band' as const,
+}
+
+function setup(props: Partial<Parameters<typeof ChartView>[0]> = {}) {
+  const onSelectColumn = vi.fn()
+  const utils = render(<ChartView {...baseProps} onSelectColumn={onSelectColumn} {...props} />)
+  const viewport = utils.container.querySelector('.chart-viewport') as HTMLElement
+  const content = utils.container.querySelector('.chart-content') as HTMLElement
+  return { ...utils, viewport, content, onSelectColumn }
+}
+
+const down = (el: Element, id: number, x: number, y: number) => fireEvent.pointerDown(el, { pointerId: id, clientX: x, clientY: y })
+const move = (el: Element, id: number, x: number, y: number) => fireEvent.pointerMove(el, { pointerId: id, clientX: x, clientY: y })
+const up = (el: Element, id: number, x: number, y: number) => fireEvent.pointerUp(el, { pointerId: id, clientX: x, clientY: y })
+
+describe('<ChartView />', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("décrit la grille et la position aux lecteurs d'écran", () => {
+    setup()
+    expect(screen.getByRole('img', { name: /40 colonnes et 48 rangs\. Rang 1, maille 1/ })).toBeInTheDocument()
+    const slider = screen.getByRole('slider', { name: 'Colonne en cours' })
+    expect(slider).toHaveAttribute('aria-valuenow', '1')
+    expect(slider).toHaveAttribute('aria-valuetext', 'maille 1 sur 40')
+  })
+
+  it('démarre au zoom de travail, calé sur le rang en cours', () => {
+    const { content } = setup()
+    expect(content.style.transform).toBe(START)
+  })
+
+  it('zoome avec les boutons (jamais un geste seul)', () => {
+    const { content } = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom avant' }))
+    expect(content.style.transform).toContain('scale(1.2500)')
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom arrière' }))
+    expect(content.style.transform).toContain('scale(1.0000)')
+  })
+
+  it('« tout voir » ⇄ zoom de travail avec le bouton ⤢', () => {
+    const { content } = setup()
+    const fit = screen.getByRole('button', { name: /Tout voir ou zoom de travail/ })
+    fireEvent.click(fit)
+    expect(content.style.transform).toContain('scale(0.3000)')
+    expect(fit).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Tout voir')).toBeInTheDocument()
+    fireEvent.click(fit)
+    expect(content.style.transform).toContain('scale(1.0000)')
+    expect(fit).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('affiche le zoom en pourcentage après un zoom', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom avant' }))
+    expect(screen.getByText('125 %')).toBeInTheDocument()
+  })
+
+  it("déplace l'image au doigt, sans marquer de colonne", () => {
+    const { viewport, content, onSelectColumn } = setup()
+    down(viewport, 1, 100, 100)
+    move(viewport, 1, 60, 100)
+    up(viewport, 1, 60, 100)
+    act(() => vi.advanceTimersByTime(400))
+    expect(content.style.transform).toContain('translate(-40.00px, -728.00px)')
+    expect(onSelectColumn).not.toHaveBeenCalled()
+  })
+
+  it('ignore un tremblement de moins de 6 px', () => {
+    const { viewport, content } = setup()
+    down(viewport, 1, 100, 100)
+    move(viewport, 1, 103, 102)
+    expect(content.style.transform).toBe(START)
+  })
+
+  it('zoome au pincement autour du point entre les doigts', () => {
+    const { viewport, content } = setup()
+    down(viewport, 1, 100, 260)
+    down(viewport, 2, 260, 260)
+    move(viewport, 2, 420, 260)
+    expect(content.style.transform).toContain('scale(2.0000)')
+  })
+
+  it('un seul doigt restant après un pincement reprend le déplacement', () => {
+    const { viewport, content, onSelectColumn } = setup()
+    down(viewport, 1, 100, 260)
+    down(viewport, 2, 260, 260)
+    move(viewport, 2, 420, 260)
+    up(viewport, 2, 420, 260)
+    move(viewport, 1, 90, 260)
+    up(viewport, 1, 90, 260)
+    act(() => vi.advanceTimersByTime(400))
+    expect(content.style.transform).toContain('scale(2.0000)')
+    expect(onSelectColumn).not.toHaveBeenCalled()
+  })
+
+  it('un tap marque la colonne touchée après un court délai', () => {
+    const { viewport, onSelectColumn } = setup()
+    down(viewport, 1, 95, 100)
+    up(viewport, 1, 95, 100)
+    expect(onSelectColumn).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(300))
+    expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(4)
+  })
+
+  it('un double-tap bascule « tout voir » sans marquer de colonne', () => {
+    const { viewport, content, onSelectColumn } = setup()
+    for (let i = 0; i < 2; i++) {
+      down(viewport, 1, 95, 100)
+      up(viewport, 1, 95, 100)
+      act(() => vi.advanceTimersByTime(100))
+    }
+    act(() => vi.advanceTimersByTime(400))
+    expect(content.style.transform).toContain('scale(0.3000)')
+    expect(onSelectColumn).not.toHaveBeenCalled()
+  })
+
+  it('un tap juste après un pincement est ignoré', () => {
+    const { viewport, onSelectColumn } = setup()
+    down(viewport, 1, 100, 260)
+    down(viewport, 2, 260, 260)
+    up(viewport, 2, 260, 260)
+    up(viewport, 1, 100, 260)
+    act(() => vi.advanceTimersByTime(400))
+    expect(onSelectColumn).not.toHaveBeenCalled()
+  })
+
+  it("ignore les mouvements d'un doigt inconnu", () => {
+    const { viewport, content } = setup()
+    move(viewport, 7, 10, 10)
+    up(viewport, 7, 10, 10)
+    expect(content.style.transform).toBe(START)
+  })
+
+  it('Ctrl + molette zoome autour du pointeur', () => {
+    const { viewport, content } = setup()
+    fireEvent.wheel(viewport, { ctrlKey: true, deltaY: -100 })
+    expect(content.style.transform).toContain('scale(2.7183)')
+  })
+
+  it('molette seule : déplace verticalement', () => {
+    const { viewport, content } = setup()
+    fireEvent.wheel(viewport, { deltaY: -100, deltaX: 0 })
+    expect(content.style.transform).toContain('translate(0.00px, -628.00px)')
+  })
+
+  describe('poignée de colonne', () => {
+    it('suit les flèches du clavier', () => {
+      const { onSelectColumn } = setup({ stitch: 5 })
+      const slider = screen.getByRole('slider')
+      fireEvent.keyDown(slider, { key: 'ArrowRight' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
+      fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(4)
+    })
+
+    it('reste dans la grille aux deux extrémités', () => {
+      const first = setup({ stitch: 1 })
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' })
+      expect(first.onSelectColumn).toHaveBeenLastCalledWith(1)
+      first.unmount()
+      const last = setup({ stitch: 40 })
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' })
+      expect(last.onSelectColumn).toHaveBeenLastCalledWith(40)
+    })
+
+    it('ignore les autres touches', () => {
+      const { onSelectColumn } = setup()
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'a' })
+      expect(onSelectColumn).not.toHaveBeenCalled()
+    })
+
+    it('choisit la colonne en touchant puis en glissant dans la bande', () => {
+      const { onSelectColumn } = setup()
+      const slider = screen.getByRole('slider')
+      fireEvent.pointerDown(slider, { pointerId: 1, clientX: 95, clientY: 10 })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(4)
+      fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
+      expect(onSelectColumn).toHaveBeenCalledTimes(1) // pas de capture : un survol ne déplace rien
+      slider.hasPointerCapture = () => true
+      fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(7)
+    })
+  })
+
+  describe('suivi du rang et de la colonne', () => {
+    it('garde le rang visible quand il change', () => {
+      const { rerender, onSelectColumn } = setup()
+      rerender(<ChartView {...baseProps} row={30} onSelectColumn={onSelectColumn} />)
+      expect(screen.getByText('30', { selector: '.row-labels span.cur' })).toBeInTheDocument()
+    })
+
+    it('garde la colonne visible quand elle change', () => {
+      const { rerender, onSelectColumn, content } = setup()
+      rerender(<ChartView {...baseProps} stitch={30} onSelectColumn={onSelectColumn} />)
+      expect(content.style.transform).not.toBe(START)
+      expect(screen.getByText('30', { selector: '.col-strip span.on' })).toBeInTheDocument()
+    })
+  })
+
+  describe('animation', () => {
+    it('glisse vers la nouvelle vue quand le mouvement est autorisé, puis s\'arrête', () => {
+      const matchMedia = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+      const { content } = setup()
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom avant' }))
+      expect(content.style.transform).toContain('scale(1.0000)') // pas encore arrivé
+      act(() => vi.advanceTimersByTime(100))
+      const midway = content.style.transform
+      expect(midway).not.toContain('scale(1.0000)')
+      expect(midway).not.toContain('scale(1.2500)')
+      act(() => vi.advanceTimersByTime(400))
+      expect(content.style.transform).toContain('scale(1.2500)')
+      matchMedia.mockRestore()
+    })
+
+    it("un doigt posé sur la grille arrête l'animation en cours", () => {
+      const matchMedia = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+      const { viewport, content } = setup()
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom avant' }))
+      act(() => vi.advanceTimersByTime(100))
+      const frozen = content.style.transform
+      down(viewport, 1, 100, 100)
+      act(() => vi.advanceTimersByTime(400))
+      expect(content.style.transform).toBe(frozen)
+      matchMedia.mockRestore()
+    })
+  })
+
+  describe('calques', () => {
+    it('colore les cases des marqueurs et numérote les suites', () => {
+      const { container } = setup()
+      expect(container.querySelector('rect[fill="#bcdcff"]')).not.toBeNull()
+      expect(container.querySelector('.run-count')).not.toBeNull()
+    })
+
+    it('masque les nombres quand on le demande', () => {
+      const { container } = setup({ showRunCounts: false })
+      expect(container.querySelector('.run-count')).toBeNull()
+    })
+
+    it('dessine les symboles en formes, pas en texte', () => {
+      const { container } = setup()
+      expect(container.querySelector('circle.sym-fill')).not.toBeNull()
+      expect(container.querySelector('circle.sym-stroke')).not.toBeNull()
+      expect(container.querySelector('line.sym-stroke')).not.toBeNull()
+    })
+
+    it('mode inversé : assombrit tout sauf le rang', () => {
+      const { container } = setup({ mode: 'inverted' })
+      expect(container.querySelector('.row-dim')).not.toBeNull()
+      expect(container.querySelector('.row-highlight.inverted')).not.toBeNull()
+    })
+
+    it('mode « aucun » : pas de surlignage du rang, quadrillage conservé', () => {
+      const { container } = setup({ mode: 'off' })
+      expect(container.querySelector('.row-highlight')).toBeNull()
+      expect(container.querySelector('.grid-lines')).not.toBeNull()
+    })
+
+    it('renforce les symboles quand les cases sont minuscules', () => {
+      const { container } = setup()
+      const before = container.querySelector('circle.sym-fill')?.getAttribute('r')
+      fireEvent.click(screen.getByRole('button', { name: /Tout voir ou zoom de travail/ }))
+      expect(container.querySelector('circle.sym-fill')?.getAttribute('r')).not.toBe(before)
+    })
+
+    it('sans marqueur, aucune case colorée', () => {
+      const { container } = setup({ markers: [] })
+      expect(container.querySelector('rect[fill="#bcdcff"]')).toBeNull()
+    })
+  })
+})

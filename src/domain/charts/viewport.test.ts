@@ -10,12 +10,14 @@ import {
   colLabelStep,
   columnAt,
   contentSize,
+  easeOutCubic,
   ensureColVisible,
   ensureRowVisible,
   fitScale,
   fitView,
   isFit,
   isLowDetail,
+  lerpView,
   panBy,
   pinchView,
   rowLabelStep,
@@ -136,6 +138,28 @@ describe('vues', () => {
 
   it('toggleFit : zoom de travail → « tout voir »', () => {
     expect(toggleFit(frame, { scale: 1, x: 0, y: 0 }, 1, 20)).toEqual(fitView(frame))
+  })
+})
+
+describe('animation', () => {
+  const from: View = { scale: 1, x: 0, y: 0 }
+  const to: View = { scale: 2, x: -100, y: -40 }
+
+  it("interpole linéairement entre deux vues", () => {
+    expect(lerpView(from, to, 0)).toEqual(from)
+    expect(lerpView(from, to, 0.5)).toEqual({ scale: 1.5, x: -50, y: -20 })
+    expect(lerpView(from, to, 1)).toEqual(to)
+  })
+
+  it('ralentit vers la fin (ease-out cubique)', () => {
+    expect(easeOutCubic(0)).toBe(0)
+    expect(easeOutCubic(1)).toBe(1)
+    expect(easeOutCubic(0.5)).toBeCloseTo(0.875)
+  })
+
+  it('borne le temps entre 0 et 1', () => {
+    expect(easeOutCubic(-1)).toBe(0)
+    expect(easeOutCubic(3)).toBe(1)
   })
 })
 

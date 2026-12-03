@@ -156,6 +156,20 @@ export function toggleFit(frame: Frame, view: View, row: number, stitch: number)
     : fitView(frame)
 }
 
+/** Vue intermédiaire pour une transition douce (`t` entre 0 et 1). */
+export function lerpView(from: View, to: View, t: number): View {
+  return {
+    scale: from.scale + (to.scale - from.scale) * t,
+    x: from.x + (to.x - from.x) * t,
+    y: from.y + (to.y - from.y) * t,
+  }
+}
+
+export function easeOutCubic(t: number): number {
+  const p = Math.min(1, Math.max(0, t))
+  return 1 - Math.pow(1 - p, 3)
+}
+
 /** Les points sont en coordonnées du conteneur (pas de la page). */
 export function beginPinch(view: View, a: Point, b: Point): PinchStart {
   return {

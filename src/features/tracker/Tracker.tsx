@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
+import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
 import type { ProjectRepository, RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
@@ -11,6 +12,10 @@ import { NewCounterSheet } from '../counters/NewCounterSheet'
 import { ReminderBanner } from '../counters/ReminderBanner'
 import { MagicPanel } from '../magic/MagicPanel'
 import { useMagicEditor } from '../magic/useMagicEditor'
+import { NotesPane } from '../pdf-viewer/NotesPane'
+import { PageStrip } from '../pdf-viewer/PageStrip'
+import type { PdfEngine } from '../pdf-viewer/pdfEngine'
+import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
 import { useProject } from './useProject'
 
 const NEXT_MODE: Record<RowMarkerMode, RowMarkerMode> = { band: 'inverted', inverted: 'off', off: 'band' }
@@ -24,10 +29,12 @@ type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly i
 
 interface TrackerProps {
   readonly repository: ProjectRepository
+  readonly documentRepository: DocumentRepository
+  readonly pdfEngine: PdfEngine
 }
 
 /** Suivi : rang −/＋, grille zoomable avec marqueur de rang et colonne. Tout est enregistré à chaque tap. */
-export function Tracker({ repository }: TrackerProps) {
+export function Tracker({ repository, documentRepository, pdfEngine }: TrackerProps) {
   const { project, saveError, dispatch, patch, replace } = useProject(repository, createDemoProject)
   const [sheet, setSheet] = useState<SheetState>(null)
   // Rappels acquittés : un état d'écran, sans intérêt une fois le rang passé (donc pas enregistré).
@@ -40,6 +47,10 @@ export function Tracker({ repository }: TrackerProps) {
     overrides: project?.overrides ?? NO_OVERRIDES,
     onChange: patch,
   })
+  // PDF du patron : la page regardée est retenue par PDF (tricot mystère : on passe de l'un à l'autre).
+  const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine })
+  const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
+  const [notesSize, setNotesSize] = useState<NotesSize>('small')
 
   if (!project) {
     return (
@@ -53,6 +64,10 @@ export function Tracker({ repository }: TrackerProps) {
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
+  const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? 1, pdf.handle.pageCount) : 1
+  const goToPage = (page: number) => {
+    if (pdf.selected) setPages({ ...pages, [pdf.selected.id]: page })
+  }
   return (
     <section aria-label="Suivi du rang" className="tracker">
       <header className="tracker-head">
@@ -82,6 +97,7 @@ export function Tracker({ repository }: TrackerProps) {
           {saveError}
         </p>
       )}
+      {!magicOpen && pdf.handle && <PageStrip handle={pdf.handle} page={pdfPage} onPage={goToPage} />}
       <ChartView
         chart={DEMO_CHART}
         markers={project.markers}
@@ -94,6 +110,20 @@ export function Tracker({ repository }: TrackerProps) {
         onTapCell={magicOpen ? magic.tapCell : undefined}
         sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
       />
+      {!magicOpen && (
+        <NotesPane
+          documents={pdf.documents}
+          selected={pdf.selected}
+          handle={pdf.handle}
+          status={pdf.status}
+          error={pdf.error}
+          page={pdfPage}
+          size={notesSize}
+          onSelect={pdf.select}
+          onAdd={(file) => void pdf.addFile(file)}
+          onSize={setNotesSize}
+        />
+      )}
       {magicOpen && (
         <MagicPanel
           chart={DEMO_CHART}

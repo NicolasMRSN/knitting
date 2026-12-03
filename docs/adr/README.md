@@ -6,7 +6,7 @@ Format : [Nygard](https://cognitect.com/blog/2011/11/15/documenting-architecture
 |-----|-------|--------|------|
 | [0001](0001-pwa-react-vite-typescript.md) | PWA en React + Vite + TypeScript | proposed | 2026-12-03 |
 | [0002](0002-stockage-local-indexeddb-dexie.md) | Stockage local-first IndexedDB (Dexie), modèle Patron / Projet | proposed | 2026-12-03 |
-| [0003](0003-rendu-pdf-et-annotations.md) | Rendu PDF avec pdf.js et couche d'annotation séparée | proposed | 2026-12-03 |
+| [0003](0003-rendu-pdf-et-annotations.md) | Rendu PDF avec pdf.js et couche d'annotation séparée | accepted | 2026-12-03 |
 | [0004](0004-ravelry-via-proxy-serveur.md) | Ravelry via un proxy serveur léger | proposed | 2026-12-03 |
 | [0005](0005-synchronisation-sans-icloud.md) | Synchronisation et sauvegarde sans iCloud natif | proposed | 2026-12-03 |
 | [0006](0006-moteur-de-compteurs-logique-pure.md) | Moteur de compteurs en logique pure, piloté par événements | proposed | 2026-12-03 |

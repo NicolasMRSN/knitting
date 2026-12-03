@@ -6,7 +6,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100dvh; }
 main { max-width: 430px; margin: 0 auto; padding: 12px; }
-.tracker { display: grid; gap: 8px; }
+.tracker { display: flex; flex-direction: column; gap: 8px; min-height: calc(100dvh - 24px); }
 .tracker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tracker h1 { font-size: 1.6rem; margin: 0; }
 .mode-button { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--ink); }
@@ -100,3 +100,33 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .magic-head strong { margin-right: auto; }
 .magic-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
 .magic-chip { flex: none; white-space: nowrap; }
+
+/* ---- PDF du patron : bandeau des pages (au-dessus de la grille) et notes (dessous) ---- */
+.pdf-strip { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; }
+.pdf-step { flex: none; width: 36px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 1.3rem; font-weight: 700; color: var(--ink); padding: 0; }
+.pdf-step:disabled { opacity: .35; }
+.pdf-thumbs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; align-items: center; padding: 2px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.pdf-thumbs::-webkit-scrollbar { display: none; }
+.pdf-thumb { flex: none; position: relative; width: 52px; height: 40px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); scroll-snap-align: center; }
+.pdf-thumb canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pdf-thumb span { position: absolute; left: 0; right: 0; bottom: 0; font-size: .64rem; font-weight: 800; line-height: 14px; background: rgba(255, 255, 255, .88); color: var(--ink); }
+.pdf-thumb[aria-current='true'] { border-color: #d02f3b; box-shadow: 0 0 0 1px #d02f3b; }
+
+.notes { flex: none; display: flex; flex-direction: column; height: 164px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #e4ded5; }
+.notes[data-size='large'] { height: 280px; }
+.notes[data-size='min'] { height: auto; }
+.notes-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 2px 0 4px; background: #f6f1ea; border-bottom: 1px solid var(--line); }
+.notes-chips { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.notes-chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 32px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: #fff; font-size: .8rem; font-weight: 700; white-space: nowrap; color: var(--ink); }
+.chip[aria-pressed='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.notes-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 8px; border: 0; background: none; font-size: 1rem; font-weight: 700; color: var(--primary); cursor: pointer; }
+.notes-btn:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
+.notes-body { position: relative; flex: 1; min-height: 0; display: flex; }
+.notes-empty { margin: 0; flex: 1; display: grid; place-items: center; padding: 8px 12px; text-align: center; color: #5b5466; font-size: .85rem; }
+.notes-error { margin: 0; padding: 6px 10px; background: #fde8e1; color: #7a2410; font-size: .8rem; font-weight: 600; }
+.notes-surface { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.notes-surface:active { cursor: grabbing; }
+.notes-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
+.notes-zoom { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 4px; }
+.notes-zoom button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(0, 0, 0, .2); background: rgba(255, 255, 255, .85); font-size: 1.15rem; font-weight: 700; color: var(--ink); padding: 0; }

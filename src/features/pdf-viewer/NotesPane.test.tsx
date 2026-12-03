@@ -383,4 +383,46 @@ describe('<NotesPane /> — captures de zone', () => {
     setup({ clipError: "Impossible d'enregistrer cette modification." })
     expect(screen.getByRole('alert')).toHaveTextContent("Impossible d'enregistrer cette modification.")
   })
+
+  // Le suivi se re-rend à chaque tap de rang : la barre ne doit pas se recaler sur la pastille active à chaque fois,
+  // sinon elle reviendrait en arrière pendant qu'on la fait défiler pour atteindre une autre capture.
+  describe('barre des pastilles', () => {
+    const scrollIntoView = vi.fn()
+    const pane = (page: number, activeClipId: string | null) => (
+      <NotesPane
+        documents={[chale]}
+        selected={chale}
+        handle={fakeHandle(4)}
+        status="ready"
+        error={null}
+        page={page}
+        size="small"
+        clips={{ ...noClips, clips: [torsades, montage] }}
+        activeClipId={activeClipId}
+        onSelect={vi.fn()}
+        onAdd={vi.fn()}
+        onSize={vi.fn()}
+        onSelectClip={vi.fn()}
+      />
+    )
+
+    it('ne se recale pas quand le panneau est simplement re-rendu', () => {
+      Element.prototype.scrollIntoView = scrollIntoView
+      scrollIntoView.mockClear()
+      const { rerender } = render(pane(2, 'c1'))
+      const afterMount = scrollIntoView.mock.calls.length
+      rerender(pane(2, 'c1'))
+      rerender(pane(3, 'c1'))
+      expect(scrollIntoView).toHaveBeenCalledTimes(afterMount)
+    })
+
+    it('garde visible la pastille qu’on vient de choisir', () => {
+      Element.prototype.scrollIntoView = scrollIntoView
+      const { rerender } = render(pane(2, null))
+      scrollIntoView.mockClear()
+      rerender(pane(2, 'c2'))
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('button', { name: 'Montage' }))
+    })
+  })
 })

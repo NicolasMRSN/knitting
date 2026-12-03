@@ -32,6 +32,9 @@ export function useProject(
   const [saveError, setSaveError] = useState<string | null>(null)
   const savedRef = useRef<Project | null>(null)
   const queueRef = useRef<Promise<void>>(Promise.resolve())
+  // Faux quand la lecture du stockage a échoué : le projet affiché est un projet de secours, et
+  // l'écrire (plus récent que le vrai) le ferait choisir au prochain démarrage à la place du vrai.
+  const persistRef = useRef(true)
 
   useEffect(() => {
     let cancelled = false
@@ -43,6 +46,7 @@ export function useProject(
         if (!latest) await repository.save(loaded)
       } catch {
         loaded = bootstrap()
+        persistRef.current = false
         if (!cancelled) setSaveError(STORAGE_UNAVAILABLE)
       }
       savedRef.current = loaded
@@ -56,6 +60,7 @@ export function useProject(
   useEffect(() => {
     if (!project || project === savedRef.current) return
     savedRef.current = project
+    if (!persistRef.current) return
     queueRef.current = queueRef.current
       .then(() => repository.save(project))
       .then(

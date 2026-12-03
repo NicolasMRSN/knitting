@@ -53,6 +53,15 @@ describe('<Tracker />', () => {
     expect(screen.getByRole('heading', { name: /Rang 1/ })).toBeInTheDocument()
   })
 
+  // Les mains occupées, on tape sans regarder : le lecteur d'écran doit annoncer le rang (WCAG 4.1.3).
+  it('annonce le rang courant aux lecteurs d’écran à chaque changement', async () => {
+    const { user } = await setup()
+    const announcement = screen.getByRole('status', { name: 'Position dans le patron' })
+    expect(announcement).toHaveTextContent(/^Rang 1 sur \d+/)
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    expect(announcement).toHaveTextContent(/^Rang 2 sur \d+/)
+  })
+
   it('enregistre le rang à chaque tap et le retrouve à la réouverture', async () => {
     const { user, repository } = await setup()
     await user.click(screen.getByRole('button', { name: /Rang suivant/ }))

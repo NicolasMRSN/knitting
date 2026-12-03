@@ -86,6 +86,19 @@ describe('useProject', () => {
     expect(result.current.saveError).toMatch(/stockage/i)
   })
 
+  // Sinon le projet de secours, plus récent, masquerait le vrai projet au prochain démarrage.
+  it("n'écrit jamais le projet de secours quand le chargement a échoué", async () => {
+    const repository = new MemoryProjectRepository()
+    vi.spyOn(repository, 'list').mockRejectedValue(new Error('IndexedDB bloquée'))
+    const save = vi.spyOn(repository, 'save')
+    const { result } = setup(repository)
+    await ready(result)
+    act(() => result.current.dispatch({ type: 'NEXT_ROW' }))
+    await waitFor(() => expect(result.current.project?.tracker.row).toBe(2))
+    expect(save).not.toHaveBeenCalled()
+    expect(result.current.saveError).toMatch(/stockage/i)
+  })
+
   it('remplace le projet affiché après une importation', async () => {
     const { result } = setup()
     const first = await ready(result)

@@ -1,15 +1,10 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { clampPage, nextClipName, nextNotesSize, type NotesSize, type PatternDocument } from '../../domain/documents'
 import { ClipSheet } from './ClipSheet'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { PageView, type PageViewHandle } from './PageView'
 import type { PatternClips } from './useClips'
 import type { PdfStatus } from './usePatternPdf'
-
-/** Garde la pastille active visible dans la barre (qui défile quand il y a beaucoup de captures). */
-const keepVisible = (element: HTMLButtonElement | null, active: boolean) => {
-  if (active) element?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-}
 
 const NOTHING_TO_CAPTURE = "Rien à capturer pour l'instant : la page n'est pas encore affichée."
 
@@ -57,6 +52,14 @@ export function NotesPane({
   const [sheet, setSheet] = useState<SheetState>(null)
   const [captureError, setCaptureError] = useState<string | null>(null)
   const activeClip = clips.clips.find((clip) => clip.id === activeClipId)
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const activeChipKey = activeClip?.id ?? ''
+  // Garde la pastille active visible quand elle CHANGE (ou qu'une capture apparaît) : pas à chaque rendu,
+  // sinon la barre reviendrait en arrière pendant qu'on la fait défiler.
+  useEffect(() => {
+    const active = chipsRef.current?.querySelector<HTMLElement>('.notes-chips-group[aria-label="Notes"] [aria-pressed="true"]')
+    active?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [activeChipKey, clips.clips.length])
   const shownPage = handle ? clampPage(page, handle.pageCount) : page
   const editing = sheet?.kind === 'edit' ? clips.clips.find((clip) => clip.id === sheet.id) : undefined
 
@@ -96,7 +99,7 @@ export function NotesPane({
   return (
     <section className="notes" data-size={size} aria-label="Notes et page du PDF">
       <div className="notes-head">
-        <div className="notes-chips">
+        <div className="notes-chips" ref={chipsRef}>
           {documents.length > 1 && (
             <div className="notes-chips-group" role="group" aria-label="PDF du patron">
               {documents.map((document) => (
@@ -118,7 +121,6 @@ export function NotesPane({
                 type="button"
                 className="chip"
                 aria-pressed={!activeClip}
-                ref={(element) => keepVisible(element, !activeClip)}
                 onClick={() => activeClip && onSelectClip(null)}
               >
                 📄 Page {shownPage}
@@ -129,7 +131,6 @@ export function NotesPane({
                   type="button"
                   className="chip"
                   aria-pressed={clip.id === activeClip?.id}
-                  ref={(element) => keepVisible(element, clip.id === activeClip?.id)}
                   onClick={() => chooseClip(clip.id)}
                 >
                   {clip.name}

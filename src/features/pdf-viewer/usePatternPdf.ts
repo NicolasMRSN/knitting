@@ -7,6 +7,8 @@ export type PdfStatus = 'idle' | 'loading' | 'ready' | 'error'
 const NOT_READABLE = "Ce fichier n'est pas un PDF lisible."
 const NOT_SAVED = "Impossible d'enregistrer ce PDF : l'espace de stockage est peut-être plein."
 const CANNOT_OPEN = "Impossible d'ouvrir ce PDF."
+const LIST_FAILED = 'Impossible de lire les PDF de ce projet : le stockage est peut-être indisponible.'
+const FILE_UNREADABLE = 'Impossible de lire ce fichier.'
 
 interface UsePatternPdfOptions {
   readonly projectId: string | undefined
@@ -33,6 +35,7 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<{ readonly id: string; readonly handle: PdfDocumentHandle | null } | null>(null)
   const [addError, setAddError] = useState<string | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
 
   const selected = documents.find((document) => document.id === selectedId) ?? documents.at(-1)
   const selectedKey = selected?.id
@@ -40,9 +43,16 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
   useEffect(() => {
     if (projectId === undefined) return
     let cancelled = false
-    void repository.listByProject(projectId).then((list) => {
-      if (!cancelled) setDocuments(list)
-    })
+    repository.listByProject(projectId).then(
+      (list) => {
+        if (cancelled) return
+        setListError(null)
+        setDocuments(list)
+      },
+      () => {
+        if (!cancelled) setListError(LIST_FAILED)
+      },
+    )
     return () => {
       cancelled = true
     }
@@ -67,6 +77,8 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
     return () => {
       cancelled = true
       opened?.destroy()
+      // Ce handle vient d'être libéré : ne pas le laisser passer pour « prêt » si on revient à ce PDF.
+      setLoaded((previous) => (previous?.id === selectedKey ? null : previous))
     }
   }, [selectedKey, repository, engine])
 
@@ -74,7 +86,12 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
     async (file: File) => {
       if (projectId === undefined) return
       setAddError(null)
-      const data = await file.arrayBuffer()
+      let data: ArrayBuffer
+      try {
+        data = await file.arrayBuffer()
+      } catch {
+        return setAddError(FILE_UNREADABLE)
+      }
       let pageCount: number
       try {
         const probe = await engine.open(data)
@@ -104,7 +121,7 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
   const status: PdfStatus =
     selected === undefined ? 'idle' : loaded?.id !== selected.id ? 'loading' : loaded.handle ? 'ready' : 'error'
   const handle = status === 'ready' ? (loaded?.handle ?? null) : null
-  const error = addError ?? (status === 'error' ? CANNOT_OPEN : null)
+  const error = addError ?? listError ?? (status === 'error' ? CANNOT_OPEN : null)
 
   return { documents, selected, handle, status, error, select: setSelectedId, addFile }
 }

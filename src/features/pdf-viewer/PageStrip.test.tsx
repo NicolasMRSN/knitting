@@ -26,6 +26,22 @@ describe('<PageStrip />', () => {
     for (const render of handle.renders) expect(render.scale).toBeLessThan(0.3)
   })
 
+  // Un patron mystère peut compter des dizaines de pages : tout dessiner d'un coup mettrait des dizaines de
+  // rendus devant celui de la page affichée, dans le même worker pdf.js (téléphone : lent et gourmand).
+  it('ne dessine que les vignettes proches de la page en cours', async () => {
+    const { handle, rerender, onPage } = setup(30, 60)
+    await waitFor(() => expect(handle.renders.length).toBeGreaterThan(0))
+    const drawn = new Set(handle.renders.map((render) => render.page))
+    expect(drawn.size).toBeLessThanOrEqual(20)
+    expect(drawn.has(30)).toBe(true)
+    expect(drawn.has(1)).toBe(false)
+    expect(drawn.has(60)).toBe(false)
+    // Toutes les vignettes restent cliquables, dessinées ou non.
+    expect(screen.getAllByRole('button', { name: /^Page \d+$/ })).toHaveLength(60)
+    rerender(<PageStrip handle={handle} page={55} onPage={onPage} />)
+    await waitFor(() => expect(handle.renders.some((render) => render.page === 55)).toBe(true))
+  })
+
   it("va à la page touchée, puis à la précédente et à la suivante", async () => {
     const { onPage, user } = setup(2, 4)
     await user.click(screen.getByRole('button', { name: 'Page 4' }))

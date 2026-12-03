@@ -7,6 +7,7 @@ import {
   MAX_BACKUP_CHARS,
   parseBackup,
   serializeBackup,
+  willExceedBackupLimit,
   type BackupAttachments,
 } from './backup'
 import { toBase64 } from './base64'
@@ -199,5 +200,47 @@ describe('sauvegarde complète : PDF et captures de zone', () => {
 
   it('refuse un fichier dont les PDF ne forment pas une liste', () => {
     expect(failure(envelope({ documents: 'oups' }))).toMatch(/sauvegarde/)
+  })
+})
+
+describe('willExceedBackupLimit (un export doit toujours pouvoir être réimporté)', () => {
+  const doc = (bytes: number) => ({ document: patternDocument, data: new ArrayBuffer(bytes) })
+
+  it('laisse passer une sauvegarde ordinaire', () => {
+    expect(willExceedBackupLimit({ documents: [doc(10_000_000)], clips: [] })).toBe(false)
+    expect(willExceedBackupLimit({ documents: [], clips: [] })).toBe(false)
+  })
+
+  it('prévient avant d’encoder des PDF dont le base64 dépasserait le plafond d’import', () => {
+    // 3 octets -> 4 caractères : 115 Mo donnent ~153 M caractères, au-delà de MAX_BACKUP_CHARS.
+    expect(willExceedBackupLimit({ documents: [doc(115_000_000)], clips: [] })).toBe(true)
+  })
+
+  it('additionne les PDF', () => {
+    expect(willExceedBackupLimit({ documents: [doc(60_000_000), doc(60_000_000)], clips: [] })).toBe(true)
+  })
+})
+
+describe('parseBackup : valeurs impossibles ou démesurées (fichier retouché ou abîmé)', () => {
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+  const withTracker = (over: Record<string, unknown>) => envelope({ projects: [{ ...full, tracker: { ...full.tracker, ...over } }] })
+  const counter = (over: Record<string, unknown>) => ({ id: 'c', name: 'x', kind: 'manual', startRow: 1, value: 0, ...over })
+
+  it.each([
+    ['un compteur manuel négatif (le moteur ne descend jamais sous 0)', withTracker({ counters: [counter({ value: -3 })] })],
+    ['deux compteurs de même identifiant', withTracker({ counters: [counter({}), counter({ name: 'autre' })] })],
+    ['une grille démesurée', withTracker({ totalRows: 1_000_000_000, totalStitches: 1_000_000_000 })],
+    ['deux repères de même identifiant', envelope({ projects: [{ ...full, markers: [...full.markers, ...full.markers] }] })],
+  ])('refuse %s', (_label, text) => {
+    expect(failure(text)).toMatch(/Projet 1/)
+  })
+
+  it('refuse un PDF annonçant un nombre de pages démesuré', () => {
+    const text = envelope({ documents: [{ ...patternDocument, data: toBase64(pdfBytes()), pageCount: 1_000_000 }] })
+    expect(failure(text)).toMatch(/PDF 1/)
   })
 })

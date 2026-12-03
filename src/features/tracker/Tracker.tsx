@@ -81,6 +81,10 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
         <h1>
           Rang {tracker.row} <small>/ {tracker.totalRows}</small>
         </h1>
+        {/* Région vivante toujours présente : le changement de texte est annoncé, pas l'insertion. */}
+        <p role="status" aria-label="Position dans le patron" className="visually-hidden">
+          Rang {tracker.row} sur {tracker.totalRows}
+        </p>
         <button
           type="button"
           className="mode-button"

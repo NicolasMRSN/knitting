@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { createDocument } from '../../domain/documents'
 import { fakePdfBytes, fakePdfEngine } from './fakePdfEngine'
@@ -113,5 +113,39 @@ describe('usePatternPdf', () => {
     rerender({ revision: 1 })
     await waitFor(() => expect(result.current.documents.map((document) => document.id)).toEqual(['a']))
     await waitFor(() => expect(result.current.status).toBe('ready'))
+  })
+
+  it('dit que la liste des PDF est illisible au lieu de rester vide en silence', async () => {
+    const repository = new MemoryDocumentRepository()
+    vi.spyOn(repository, 'listByProject').mockRejectedValue(new Error('IndexedDB bloquée'))
+    const { result } = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine: fakePdfEngine() }))
+    await waitFor(() => expect(result.current.error).toMatch(/Impossible de lire les PDF/))
+  })
+
+  it('signale un fichier qui ne peut pas être lu', async () => {
+    const { result } = await setup()
+    const unreadable = file('a.pdf', 2)
+    vi.spyOn(unreadable, 'arrayBuffer').mockRejectedValue(new Error('NotReadableError'))
+    await act(() => result.current.addFile(unreadable))
+    expect(result.current.error).toMatch(/lire ce fichier/)
+    expect(result.current.documents).toEqual([])
+  })
+
+  it('ne présente pas comme prêt un PDF déjà libéré quand on y revient avant la fin d’un autre chargement', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.add(createDocument({ id: 'a', projectId: 'p1', fileName: 'a.pdf', pageCount: 2, now: 1 }), fakePdfBytes(2))
+    await repository.add(createDocument({ id: 'b', projectId: 'p1', fileName: 'b.pdf', pageCount: 3, now: 2 }), fakePdfBytes(3))
+    const readData = repository.data.bind(repository)
+    repository.data = (id) => (id === 'b' ? new Promise<ArrayBuffer>(() => undefined) : readData(id))
+    const { result } = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine: fakePdfEngine() }))
+    await waitFor(() => expect(result.current.documents).toHaveLength(2))
+    act(() => result.current.select('a'))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const first = result.current.handle
+    act(() => result.current.select('b')) // b ne s'ouvre jamais : a est libéré
+    act(() => result.current.select('a'))
+    expect(result.current.status).toBe('loading')
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.handle).not.toBe(first)
   })
 })

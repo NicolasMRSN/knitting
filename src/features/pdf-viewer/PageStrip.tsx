@@ -4,6 +4,12 @@ import type { PdfDocumentHandle } from './pdfEngine'
 
 /** Largeur en pixels du dessin d'une vignette (≈ 2 × sa taille à l'écran : net sur écran dense). */
 const THUMB_RENDER_WIDTH = 104
+/**
+ * Seules les vignettes à ± ce nombre de pages de la page en cours sont dessinées : un PDF de quelques
+ * dizaines de pages ne met pas toutes ses vignettes en file devant le rendu de la page affichée.
+ * Les autres restent des boutons cliquables ; une vignette déjà dessinée le reste.
+ */
+const THUMB_WINDOW = 8
 
 interface PageStripProps {
   readonly handle: PdfDocumentHandle
@@ -19,10 +25,11 @@ function PageThumb({ handle, page, number, onPage }: PageThumbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const current = page === number
+  const drawn = Math.abs(page - number) <= THUMB_WINDOW
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas || !drawn) return
     let cancelled = false
     let task: ReturnType<PdfDocumentHandle['render']> | undefined
     void handle.pageSize(number).then((size) => {
@@ -35,7 +42,7 @@ function PageThumb({ handle, page, number, onPage }: PageThumbProps) {
       cancelled = true
       task?.cancel()
     }
-  }, [handle, number])
+  }, [handle, number, drawn])
 
   useEffect(() => {
     if (current) buttonRef.current?.scrollIntoView?.({ inline: 'center', block: 'nearest' })

@@ -100,4 +100,18 @@ describe('usePatternPdf', () => {
     await act(() => result.current.addFile(file('a.pdf', 2)))
     expect(result.current.documents).toEqual([])
   })
+
+  it('relit les PDF du projet quand la révision change (après une importation)', async () => {
+    const repository = new MemoryDocumentRepository()
+    const engine = fakePdfEngine()
+    const { result, rerender } = renderHook(
+      ({ revision }: { revision: number }) => usePatternPdf({ projectId: 'p1', repository, engine, revision }),
+      { initialProps: { revision: 0 } },
+    )
+    await waitFor(() => expect(result.current.documents).toEqual([]))
+    await repository.add(createDocument({ id: 'a', projectId: 'p1', fileName: 'importé.pdf', pageCount: 2, now: 1 }), fakePdfBytes(2))
+    rerender({ revision: 1 })
+    await waitFor(() => expect(result.current.documents.map((document) => document.id)).toEqual(['a']))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+  })
 })

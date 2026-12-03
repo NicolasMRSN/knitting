@@ -1,9 +1,9 @@
 /* Grille = une « image » zoomable dans un conteneur fixe (un seul transform), comme un SVG. */
 /* La grille prend la place que laissent les autres blocs : un seul écran, sans défilement (CLAUDE.md règle 8). */
-.chart-block { --lbl-w: 30px; --strip-h: 30px; --muted: #645d6e; --band: #fff2c4; flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 240px; }
+.chart-block { --lbl-w: 30px; --strip-h: 30px; --muted: #645d6e; --band: #fff2c4; flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 200px; }
 
 .chart-wrap {
-  position: relative; flex: 1 1 auto; min-height: 200px; max-height: 560px; overflow: hidden;
+  position: relative; flex: 1 1 auto; min-height: 150px; max-height: 560px; overflow: hidden;
   border: 1px solid var(--line); border-radius: 10px; background: #e4ded5;
 }
 .chart-viewport {

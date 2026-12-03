@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClip, renameClip, type Clip, type DocumentRepository, type Region } from '../../domain/documents'
 
 const INVALID_REGION = 'Cette zone ne peut pas être enregistrée.'
 const NOT_SAVED = "Impossible d'enregistrer cette capture : l'espace de stockage est peut-être plein."
+const LIST_FAILED = 'Impossible de lire les captures de ce PDF : le stockage est peut-être indisponible.'
 const NOT_UPDATED = "Impossible d'enregistrer cette modification."
 
 const NONE: readonly Clip[] = []
@@ -46,6 +47,11 @@ function merge(stored: readonly Clip[], current: readonly Clip[]): readonly Clip
 export function useClips({ documentId, repository, revision = 0 }: UseClipsOptions): PatternClips {
   const [loaded, setLoaded] = useState<{ readonly documentId: string; readonly clips: readonly Clip[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Le document affiché maintenant : une écriture lancée pour le précédent ne doit pas toucher à la liste du suivant.
+  const currentDocumentId = useRef(documentId)
+  useEffect(() => {
+    currentDocumentId.current = documentId
+  }, [documentId])
 
   // Jamais les captures du document précédent pendant que celles du suivant se chargent.
   const clips = loaded !== null && loaded.documentId === documentId ? loaded.clips : NONE
@@ -53,13 +59,18 @@ export function useClips({ documentId, repository, revision = 0 }: UseClipsOptio
   useEffect(() => {
     if (documentId === undefined) return
     let cancelled = false
-    void repository.listClips(documentId).then((stored) => {
-      if (cancelled) return
-      setLoaded((previous) => ({
-        documentId,
-        clips: merge(stored, previous?.documentId === documentId ? previous.clips : NONE),
-      }))
-    })
+    repository.listClips(documentId).then(
+      (stored) => {
+        if (cancelled) return
+        setLoaded((previous) => ({
+          documentId,
+          clips: merge(stored, previous?.documentId === documentId ? previous.clips : NONE),
+        }))
+      },
+      () => {
+        if (!cancelled) setError(LIST_FAILED)
+      },
+    )
     return () => {
       cancelled = true
     }
@@ -67,7 +78,7 @@ export function useClips({ documentId, repository, revision = 0 }: UseClipsOptio
 
   const commit = useCallback(
     (change: (previous: readonly Clip[]) => readonly Clip[]) => {
-      if (documentId === undefined) return
+      if (documentId === undefined || currentDocumentId.current !== documentId) return
       setLoaded((previous) => ({
         documentId,
         clips: change(previous?.documentId === documentId ? previous.clips : NONE),

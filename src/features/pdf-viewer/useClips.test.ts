@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import type { Clip, DocumentRepository } from '../../domain/documents'
 import { useClips } from './useClips'
@@ -187,5 +187,39 @@ describe('useClips', () => {
     await repository.saveClip(stored('importee', 'd1', Date.now() + 1000))
     rerender({ revision: 1 })
     await waitFor(() => expect(result.current.clips.map((clip) => clip.name)).toEqual(['Locale', 'importee']))
+  })
+
+  it('dit que les captures sont illisibles au lieu de rester vide en silence', async () => {
+    const repository = new MemoryDocumentRepository()
+    vi.spyOn(repository, 'listClips').mockRejectedValue(new Error('IndexedDB bloquée'))
+    const { result } = setup('d1', repository)
+    await waitFor(() => expect(result.current.error).toMatch(/Impossible de lire les captures/))
+  })
+
+  it('une capture enregistrée après un changement de PDF ne touche pas aux captures du nouveau PDF', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.saveClip(stored('x', 'd2', 1))
+    let release: () => void = () => undefined
+    const slow = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const save = repository.saveClip.bind(repository)
+    repository.saveClip = async (clip) => {
+      if (clip.documentId === 'd1') await slow
+      return save(clip)
+    }
+    const { result, rerender } = setup('d1', repository)
+    await waitFor(() => expect(result.current.clips).toEqual([]))
+    let pending: Promise<Clip | undefined> = Promise.resolve(undefined)
+    act(() => {
+      pending = result.current.add({ page: 1, region: REGION, name: 'Lente' })
+    })
+    rerender({ documentId: 'd2' })
+    await waitFor(() => expect(result.current.clips.map((clip) => clip.id)).toEqual(['x']))
+    release()
+    await act(async () => {
+      await pending
+    })
+    expect(result.current.clips.map((clip) => clip.id)).toEqual(['x'])
   })
 })

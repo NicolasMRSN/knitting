@@ -1,5 +1,5 @@
 :root {
-  --bg: #faf6f0; --surface: #fff; --ink: #26222b; --line: #e3dcd2; --primary: #2f5d62; --accent: #d9663f;
+  --bg: #faf6f0; --surface: #fff; --ink: #26222b; --line: #e3dcd2; --primary: #2f5d62; --accent: #d9663f; --accent-strong: #b8461f;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink); background: var(--bg);
 }
@@ -67,14 +67,14 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .reminder { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 12px; border: 2px solid var(--accent); background: #fff1e8; }
 .reminder strong { display: block; font-size: .95rem; }
 .reminder small { display: block; font-size: .78rem; color: #4a4453; }
-.reminder button { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 0; background: var(--accent); color: #fff; font-weight: 800; }
+.reminder button { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 0; background: var(--accent-strong); color: #fff; font-weight: 800; }
 .counters { display: grid; gap: 4px; }
 .counters-head { display: flex; align-items: center; justify-content: space-between; }
 .counters h2 { margin: 0; font-size: .95rem; }
 .add-counter { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; font-weight: 700; color: var(--ink); }
 .tracker-head { gap: 8px; }
 .tracker-head h1 { margin-right: auto; }
-.mode-button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mode-button[aria-pressed='true'] { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
 .magic-panel { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .magic-head { display: flex; align-items: center; justify-content: space-between; font-size: .9rem; }
 .magic-close { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1rem; }

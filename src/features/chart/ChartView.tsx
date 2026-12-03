@@ -55,6 +55,31 @@ interface ChartViewProps {
   readonly sample?: { readonly row: number; readonly stitch: number } | null
 }
 
+const COLUMN_PAGE_STEP = 10
+
+/** Colonne visée par une touche du curseur de colonne, ou `undefined` si la touche n'en pilote aucune. */
+function columnAfterKey(key: string, stitch: number, cols: number): number | undefined {
+  const clamp = (column: number) => Math.max(1, Math.min(cols, column))
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return clamp(stitch + 1)
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return clamp(stitch - 1)
+    case 'PageUp':
+      return clamp(stitch + COLUMN_PAGE_STEP)
+    case 'PageDown':
+      return clamp(stitch - COLUMN_PAGE_STEP)
+    case 'Home':
+      return 1
+    case 'End':
+      return cols
+    default:
+      return undefined
+  }
+}
+
 /**
  * La grille : une image dans un conteneur fixe (un seul `transform`), déplaçable au doigt,
  * zoomable au pincement ET aux boutons, double-tap = tout voir ⇄ zoom de travail.
@@ -216,11 +241,12 @@ export function ChartView({
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) selectColumnAt(event)
   }
   const handleStripKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Colonne 1 à droite : aller vers la gauche, c'est monter dans les numéros.
-    const delta = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0
-    if (delta === 0) return
+    // Colonne 1 à droite : aller vers la gauche, c'est monter dans les numéros. Haut/bas sont le sens
+    // ARIA des curseurs (c'est ce qu'envoient VoiceOver et TalkBack).
+    const target = columnAfterKey(event.key, stitch, chart.cols)
+    if (target === undefined) return
     event.preventDefault()
-    onSelectColumn(Math.max(1, Math.min(chart.cols, stitch + delta)))
+    onSelectColumn(target)
   }
 
   const scale = view.scale

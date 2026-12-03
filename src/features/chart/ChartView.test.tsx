@@ -236,6 +236,29 @@ describe('<ChartView />', () => {
       expect(last.onSelectColumn).toHaveBeenLastCalledWith(40)
     })
 
+    // VoiceOver et TalkBack envoient haut/bas pour « augmenter / diminuer » un curseur (WCAG 2.1.1, 4.1.2).
+    it('suit le sens ARIA des curseurs : haut augmente le numéro, bas le diminue', () => {
+      const { onSelectColumn } = setup({ stitch: 5 })
+      const slider = screen.getByRole('slider')
+      fireEvent.keyDown(slider, { key: 'ArrowUp' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
+      fireEvent.keyDown(slider, { key: 'ArrowDown' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(4)
+    })
+
+    it('saute de 10 colonnes avec Page précédente / suivante et rejoint les extrémités avec Début / Fin', () => {
+      const { onSelectColumn } = setup({ stitch: 15 })
+      const slider = screen.getByRole('slider')
+      fireEvent.keyDown(slider, { key: 'PageUp' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(25)
+      fireEvent.keyDown(slider, { key: 'PageDown' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(5)
+      fireEvent.keyDown(slider, { key: 'Home' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(1)
+      fireEvent.keyDown(slider, { key: 'End' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(40)
+    })
+
     it('ignore les autres touches', () => {
       const { onSelectColumn } = setup()
       fireEvent.keyDown(screen.getByRole('slider'), { key: 'a' })

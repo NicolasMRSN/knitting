@@ -24,6 +24,13 @@ Il faut afficher n'importe quel PDF de patron, superposer un marqueur de rang (c
 - **L'export JSON ne contient pas les PDF** (métadonnées seulement) : un PDF est volumineux et le sauvegarder en base64 alourdirait l'export. Conséquence : après un import sur un autre appareil, il faut rajouter les PDF. À revoir avec l'ADR-0005 (sauvegarde par fichier).
 - La page regardée et la taille du conteneur de notes sont de l'état d'écran, non persistés.
 
+### Captures de zone (livrées)
+
+- Une capture (`Clip`) est une **zone d'une page** en coordonnées normalisées (0–1), un nom et une date : **pas d'image stockée**. Elle est redessinée par pdf.js sur la seule zone (`render(page, scale, canvas, region)` : canvas de la taille de la zone, page décalée par une `transform`), donc nette à tout zoom et presque gratuite à stocker.
+- « ＋ Zone » enregistre la zone **actuellement visible** ; depuis une capture, la nouvelle zone est exprimée par rapport à la page (`visibleRegion(frame, view, parent)`), jamais par rapport à la capture. Zone minimale : 2 % de la page (refusée, pas arrondie en silence).
+- Les captures vivent dans la table Dexie `clips` (schéma **v3**, migration testée depuis v2) et sont gérées par `DocumentRepository` : supprimer un document supprime ses captures dans la même transaction. Elles ne sont **pas** dans l'export JSON (comme les PDF).
+- Un second tap sur la capture active ouvre sa fiche : renommer, ou supprimer en deux taps. La page choisie au bandeau ramène à la page.
+
 ## Alternatives Considered
 
 ### Alternative 1 : `<iframe>`/viewer natif du navigateur

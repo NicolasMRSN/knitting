@@ -1,4 +1,5 @@
 import type { Size } from '../../domain/charts'
+import type { Region } from '../../domain/documents'
 
 /** Un rendu en cours : on peut l'annuler (page quittée, zoom changé) sans attendre sa fin. */
 export interface PdfRender {
@@ -10,8 +11,11 @@ export interface PdfRender {
 export interface PdfDocumentHandle {
   readonly pageCount: number
   pageSize(page: number): Promise<Size>
-  /** Dessine la page dans `canvas` à l'échelle donnée (le canvas est redimensionné par le moteur). */
-  render(page: number, scale: number, canvas: HTMLCanvasElement): PdfRender
+  /**
+   * Dessine la page dans `canvas` à l'échelle donnée (le canvas est redimensionné par le moteur).
+   * Avec `region`, seule cette zone de la page est dessinée : le canvas a la taille de la zone.
+   */
+  render(page: number, scale: number, canvas: HTMLCanvasElement, region?: Region): PdfRender
   destroy(): void
 }
 

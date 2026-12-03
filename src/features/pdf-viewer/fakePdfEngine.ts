@@ -1,16 +1,17 @@
 import { vi, type Mock } from 'vitest'
+import type { Region } from '../../domain/documents'
 import type { PdfDocumentHandle, PdfEngine, PdfRender } from './pdfEngine'
 
 export const PAGE_SIZE = { width: 600, height: 800 }
 
 export interface FakeHandle extends PdfDocumentHandle {
-  readonly renders: { page: number; scale: number }[]
+  readonly renders: { page: number; scale: number; region: Region | undefined }[]
   readonly cancels: Mock<() => void>
   readonly destroy: Mock<() => void>
 }
 
 export function fakeHandle(pageCount: number): FakeHandle {
-  const renders: { page: number; scale: number }[] = []
+  const renders: { page: number; scale: number; region: Region | undefined }[] = []
   const cancels = vi.fn<() => void>()
   return {
     pageCount,
@@ -18,8 +19,8 @@ export function fakeHandle(pageCount: number): FakeHandle {
     cancels,
     destroy: vi.fn<() => void>(),
     pageSize: async () => PAGE_SIZE,
-    render(page, scale): PdfRender {
-      renders.push({ page, scale })
+    render(page, scale, _canvas, region): PdfRender {
+      renders.push({ page, scale, region })
       return { done: Promise.resolve(), cancel: cancels }
     },
   }

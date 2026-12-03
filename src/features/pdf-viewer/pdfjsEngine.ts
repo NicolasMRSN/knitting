@@ -1,3 +1,4 @@
+import { FULL_PAGE } from '../../domain/documents'
 import type { PdfDocumentHandle, PdfEngine, PdfRender } from './pdfEngine'
 
 /**
@@ -23,7 +24,7 @@ export const pdfjsEngine: PdfEngine = {
         const { width, height } = (await document.getPage(number)).getViewport({ scale: 1 })
         return { width, height }
       },
-      render(number, scale, canvas): PdfRender {
+      render(number, scale, canvas, region = FULL_PAGE): PdfRender {
         let cancelled = false
         let cancelTask: (() => void) | undefined
         const previous = queue.get(canvas) ?? Promise.resolve()
@@ -32,9 +33,11 @@ export const pdfjsEngine: PdfEngine = {
           const page = await document.getPage(number)
           if (cancelled) return
           const viewport = page.getViewport({ scale })
-          canvas.width = Math.floor(viewport.width)
-          canvas.height = Math.floor(viewport.height)
-          const task = page.render({ canvas, viewport })
+          // Une zone : le canvas n'a que la taille de la zone, la page est décalée pour que la zone tombe en (0, 0).
+          canvas.width = Math.max(1, Math.floor(viewport.width * region.w))
+          canvas.height = Math.max(1, Math.floor(viewport.height * region.h))
+          const transform = [1, 0, 0, 1, -region.x * viewport.width, -region.y * viewport.height]
+          const task = page.render({ canvas, viewport, transform })
           cancelTask = () => task.cancel()
           try {
             await task.promise

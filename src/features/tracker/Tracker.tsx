@@ -15,6 +15,7 @@ import { useMagicEditor } from '../magic/useMagicEditor'
 import { NotesPane } from '../pdf-viewer/NotesPane'
 import { PageStrip } from '../pdf-viewer/PageStrip'
 import type { PdfEngine } from '../pdf-viewer/pdfEngine'
+import { useClips } from '../pdf-viewer/useClips'
 import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
 import { useProject } from './useProject'
 
@@ -51,6 +52,9 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
   const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine })
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
   const [notesSize, setNotesSize] = useState<NotesSize>('small')
+  // Captures de zone du PDF affiché ; la capture regardée remplace la page dans les notes (état d'écran).
+  const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository })
+  const [activeClipId, setActiveClipId] = useState<string | null>(null)
 
   if (!project) {
     return (
@@ -67,6 +71,7 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
   const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? 1, pdf.handle.pageCount) : 1
   const goToPage = (page: number) => {
     if (pdf.selected) setPages({ ...pages, [pdf.selected.id]: page })
+    setActiveClipId(null)
   }
   return (
     <section aria-label="Suivi du rang" className="tracker">
@@ -119,6 +124,9 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
           error={pdf.error}
           page={pdfPage}
           size={notesSize}
+          clips={clips}
+          activeClipId={activeClipId}
+          onSelectClip={setActiveClipId}
           onSelect={pdf.select}
           onAdd={(file) => void pdf.addFile(file)}
           onSize={setNotesSize}

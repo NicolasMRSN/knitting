@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react'
 import {
   beginPinch,
   clampView,
@@ -10,7 +10,7 @@ import {
   type Size,
   type View,
 } from '../../domain/charts'
-import { fitWidthView, pageFrame, renderScale } from '../../domain/documents'
+import { FULL_PAGE, fitWidthView, regionFrame, renderScale, visibleRegion, type Region } from '../../domain/documents'
 import type { PdfDocumentHandle } from './pdfEngine'
 
 const ZOOM_STEP = 1.25
@@ -22,18 +22,27 @@ type Gesture =
   | { readonly type: 'pinch'; readonly start: PinchStart }
   | { readonly type: 'pan'; readonly origin: Point; readonly view: View }
 
+/** Ce que le parent peut demander à la vue : la zone de la page qu'on regarde en ce moment (pour « ＋ »). */
+export interface PageViewHandle {
+  /** Zone visible, en coordonnées normalisées de la page ; `null` tant que la page n'est pas prête. */
+  visibleRegion(): Region | null
+}
+
 interface PageViewProps {
   readonly handle: PdfDocumentHandle
   readonly page: number
   readonly label: string
+  /** Zone de la page à montrer (une capture) ; la page entière par défaut. */
+  readonly region?: Region
+  readonly ref?: Ref<PageViewHandle>
 }
 
 /**
- * Une page du PDF dans un conteneur fixe : une seule transformation (échelle + déplacement), comme la
- * grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts et boutons −/＋ ; jamais un geste seul.
- * Le parent change de `key` à chaque page : la vue repart alors à la largeur de page.
+ * Une page du PDF, ou une zone de page, dans un conteneur fixe : une seule transformation (échelle +
+ * déplacement), comme la grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts et boutons −/＋ ;
+ * jamais un geste seul. Le parent change de `key` à chaque page ou capture : la vue repart à la largeur.
  */
-export function PageView({ handle, page, label }: PageViewProps) {
+export function PageView({ handle, page, label, region = FULL_PAGE, ref }: PageViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pointers = useRef(new Map<number, Point>())
@@ -44,7 +53,7 @@ export function PageView({ handle, page, label }: PageViewProps) {
   const [renderFailed, setRenderFailed] = useState(false)
 
   const ready = pageSize !== null && viewport.width >= MIN_VIEWPORT_PX && viewport.height >= MIN_VIEWPORT_PX
-  const frame = ready ? pageFrame(pageSize, viewport) : null
+  const frame = ready ? regionFrame(pageSize, region, viewport) : null
   const view = frame ? clampView(frame, userView ?? fitWidthView(frame)) : null
   const pixelScale = view ? renderScale(view.scale, window.devicePixelRatio || 1) : null
 
@@ -72,13 +81,15 @@ export function PageView({ handle, page, label }: PageViewProps) {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || pixelScale === null) return
-    const task = handle.render(page, pixelScale, canvas)
+    const task = handle.render(page, pixelScale, canvas, region)
     task.done.then(
       () => setRenderFailed(false),
       () => setRenderFailed(true),
     )
     return () => task.cancel()
-  }, [handle, page, pixelScale, pageSize])
+  }, [handle, page, pixelScale, pageSize, region])
+
+  useImperativeHandle(ref, () => ({ visibleRegion: () => (frame && view ? visibleRegion(frame, view, region) : null) }), [frame, view, region])
 
   const toLocal = (event: { clientX: number; clientY: number }): Point => {
     const rect = surfaceRef.current?.getBoundingClientRect()
@@ -111,6 +122,8 @@ export function PageView({ handle, page, label }: PageViewProps) {
   }
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    // Les boutons −/＋ sont dans la surface : s'ils ne reçoivent pas leur clic, le zoom ne marche pas.
+    if (event.target instanceof Element && event.target.closest('.notes-zoom')) return
     event.currentTarget.setPointerCapture?.(event.pointerId)
     pointers.current.set(event.pointerId, toLocal(event))
     startGesture()
@@ -136,10 +149,10 @@ export function PageView({ handle, page, label }: PageViewProps) {
   }
 
   const contentStyle: CSSProperties | undefined =
-    view && pageSize
+    view && frame
       ? {
-          width: pageSize.width,
-          height: pageSize.height,
+          width: frame.geometry.cellWidth,
+          height: frame.geometry.cellHeight,
           transform: `translate(${view.x.toFixed(2)}px, ${view.y.toFixed(2)}px) scale(${view.scale.toFixed(4)})`,
         }
       : undefined

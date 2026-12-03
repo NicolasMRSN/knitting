@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDocument, type DocumentRepository } from '../domain/documents'
+import { createDocument, type Clip, type DocumentRepository } from '../domain/documents'
 
 const make = (id: string, projectId: string, addedAt: number) =>
   createDocument({ id, projectId, fileName: `${id}.pdf`, pageCount: 3, now: addedAt })
@@ -64,6 +64,66 @@ export function describeDocumentRepository(
       await repository.remove('inconnu')
       expect(await repository.listByProject('p1')).toEqual([])
       expect(await repository.data('d1')).toBeUndefined()
+    })
+
+    describe('captures de zone', () => {
+      const makeClip = (id: string, documentId: string, createdAt: number, name = id): Clip => ({
+        id,
+        documentId,
+        name,
+        page: 2,
+        region: { x: 0.1, y: 0.2, w: 0.5, h: 0.25 },
+        createdAt,
+      })
+
+      it('est vide au départ', async () => {
+        expect(await (await create()).listClips('d1')).toEqual([])
+      })
+
+      it("relit les captures d'un document, dans l'ordre de création, sans celles des autres", async () => {
+        const repository = await create()
+        await repository.saveClip(makeClip('b', 'd1', 2000))
+        await repository.saveClip(makeClip('autre', 'd2', 1500))
+        await repository.saveClip(makeClip('a', 'd1', 1000))
+        expect((await repository.listClips('d1')).map((clip) => clip.id)).toEqual(['a', 'b'])
+        expect(await repository.listClips('d1')).toEqual([makeClip('a', 'd1', 1000), makeClip('b', 'd1', 2000)])
+        expect((await repository.listClips('d2')).map((clip) => clip.id)).toEqual(['autre'])
+      })
+
+      it('remplace une capture de même identifiant (renommer)', async () => {
+        const repository = await create()
+        await repository.saveClip(makeClip('a', 'd1', 1000, 'Avant'))
+        await repository.saveClip(makeClip('a', 'd1', 1000, 'Après'))
+        expect((await repository.listClips('d1')).map((clip) => clip.name)).toEqual(['Après'])
+      })
+
+      it("isole les captures : modifier ce qu'on a lu ne change pas le dépôt", async () => {
+        const repository = await create()
+        await repository.saveClip(makeClip('a', 'd1', 1000))
+        const [read] = await repository.listClips('d1')
+        ;(read?.region as { x: number }).x = 0.9
+        expect((await repository.listClips('d1'))[0]?.region.x).toBe(0.1)
+      })
+
+      it('supprime une capture et ignore un identifiant inconnu', async () => {
+        const repository = await create()
+        await repository.saveClip(makeClip('a', 'd1', 1000))
+        await repository.saveClip(makeClip('b', 'd1', 2000))
+        await repository.removeClip('a')
+        await repository.removeClip('inconnu')
+        expect((await repository.listClips('d1')).map((clip) => clip.id)).toEqual(['b'])
+      })
+
+      it('supprime les captures avec leur document', async () => {
+        const repository = await create()
+        await repository.add(make('d1', 'p1', 1), bytes(1))
+        await repository.add(make('d2', 'p1', 2), bytes(2))
+        await repository.saveClip(makeClip('a', 'd1', 1000))
+        await repository.saveClip(makeClip('b', 'd2', 1000))
+        await repository.remove('d1')
+        expect(await repository.listClips('d1')).toEqual([])
+        expect((await repository.listClips('d2')).map((clip) => clip.id)).toEqual(['b'])
+      })
     })
   })
 }

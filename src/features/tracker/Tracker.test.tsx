@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
@@ -92,7 +92,7 @@ describe('<Tracker />', () => {
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
       expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
       expect(await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'chale' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.queryByRole('group', { name: 'PDF du patron' })).not.toBeInTheDocument()
     })
 
     it('change de page au bandeau et garde la page de chaque PDF', async () => {
@@ -127,6 +127,55 @@ describe('<Tracker />', () => {
       expect(screen.queryByRole('region', { name: 'Notes et page du PDF' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Fermer les marqueurs magiques' }))
       expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
+    })
+
+    it('capture la zone affichée, la montre à la place de la page et la retrouve à la réouverture', async () => {
+      const repository = new MemoryProjectRepository()
+      const documents = new MemoryDocumentRepository()
+      const first = renderTracker(repository, documents)
+      await screen.findByRole('heading', { name: /Rang/ })
+      const user = userEvent.setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
+      await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })
+      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      const name = screen.getByRole('textbox', { name: 'Nom' })
+      await user.clear(name)
+      await user.type(name, 'Torsades')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
+      const notes = screen.getByRole('group', { name: 'Notes' })
+      expect(within(notes).getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
+      first.unmount()
+
+      renderTracker(repository, documents)
+      expect(await screen.findByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'false')
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Torsades' }))
+      expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
+    })
+
+    it('revient à la page en touchant le bandeau des pages', async () => {
+      const { user } = await setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
+      await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })
+      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await screen.findByRole('img', { name: 'Note : Note 1' })
+      await user.click(screen.getByRole('button', { name: 'Page 2' }))
+      expect(await screen.findByRole('img', { name: 'Page 2 sur 3 de chale' })).toBeInTheDocument()
+    })
+
+    it('garde les captures de chaque PDF à part (tricot mystère)', async () => {
+      const { user } = await setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine1.pdf', 2))
+      await screen.findByRole('img', { name: /de semaine1/ })
+      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await screen.findByRole('img', { name: 'Note : Note 1' })
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
+      await screen.findByRole('img', { name: /de semaine2/ })
+      expect(screen.queryByRole('button', { name: 'Note 1' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'semaine1' }))
+      expect(await screen.findByRole('button', { name: 'Note 1' })).toBeInTheDocument()
     })
 
     it('réduit les notes pour laisser la place à la grille', async () => {

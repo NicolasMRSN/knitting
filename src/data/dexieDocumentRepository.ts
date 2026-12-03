@@ -1,4 +1,4 @@
-import type { DocumentRepository, PatternDocument } from '../domain/documents'
+import type { Clip, DocumentRepository, PatternDocument } from '../domain/documents'
 import { KnittingDb } from './db'
 
 /** Dépôt de PDF dans IndexedDB : les octets sont stockés tels quels, le PDF d'origine n'est jamais modifié (ADR-0003). */
@@ -25,7 +25,24 @@ export class DexieDocumentRepository implements DocumentRepository {
   }
 
   async remove(id: string): Promise<void> {
-    await this.#db.documents.delete(id)
+    // Une seule transaction : jamais de captures orphelines si l'écriture est interrompue.
+    await this.#db.transaction('rw', this.#db.documents, this.#db.clips, async () => {
+      await this.#db.documents.delete(id)
+      await this.#db.clips.where('documentId').equals(id).delete()
+    })
+  }
+
+  async listClips(documentId: string): Promise<readonly Clip[]> {
+    const rows = await this.#db.clips.where('documentId').equals(documentId).toArray()
+    return rows.sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  async saveClip(clip: Clip): Promise<void> {
+    await this.#db.clips.put(clip)
+  }
+
+  async removeClip(id: string): Promise<void> {
+    await this.#db.clips.delete(id)
   }
 
   close(): void {

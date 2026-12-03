@@ -131,10 +131,12 @@ describe('useClips', () => {
         listByProject: (id) => memory.listByProject(id),
         add: (document, data) => memory.add(document, data),
         data: (id) => memory.data(id),
+        hasDocument: (id) => memory.hasDocument(id),
         remove: (id) => memory.remove(id),
         listClips: (id) => memory.listClips(id),
         saveClip: () => Promise.reject(new Error('quota')),
         removeClip: () => Promise.reject(new Error('quota')),
+        hasClip: (id) => memory.hasClip(id),
       }
     }
 
@@ -172,5 +174,18 @@ describe('useClips', () => {
       expect(result.current.clips[0]?.name).toBe('Ancien')
       expect(result.current.error).toBe("Impossible d'enregistrer cette modification.")
     })
+  })
+
+  it('relit les captures quand la révision change (après une importation), sans perdre les ajouts en cours', async () => {
+    const repository = new MemoryDocumentRepository()
+    const { result, rerender } = renderHook(
+      ({ revision }: { revision: number }) => useClips({ documentId: 'd1', repository, revision }),
+      { initialProps: { revision: 0 } },
+    )
+    await waitFor(() => expect(result.current.clips).toEqual([]))
+    await act(() => result.current.add({ page: 1, region: REGION, name: 'Locale' }))
+    await repository.saveClip(stored('importee', 'd1', Date.now() + 1000))
+    rerender({ revision: 1 })
+    await waitFor(() => expect(result.current.clips.map((clip) => clip.name)).toEqual(['Locale', 'importee']))
   })
 })

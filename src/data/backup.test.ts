@@ -1,8 +1,35 @@
 import { describe, expect, it } from 'vitest'
+import type { Clip, PatternDocument } from '../domain/documents'
 import { createProject, type Project } from '../domain/projects'
-import { BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_CHARS, parseBackup, serializeBackup } from './backup'
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  MAX_BACKUP_CHARS,
+  parseBackup,
+  serializeBackup,
+  type BackupAttachments,
+} from './backup'
+import { toBase64 } from './base64'
 
 const base = createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 })
+
+const pdfBytes = (text = '%PDF-1.7\n1 0 obj\n<<>>\nendobj\n'): ArrayBuffer => new TextEncoder().encode(text).buffer
+const patternDocument: PatternDocument = { id: 'd1', projectId: 'p1', name: 'Chale', pageCount: 4, addedAt: 2000 }
+const clip: Clip = {
+  id: 'c1',
+  documentId: 'd1',
+  name: 'Torsades',
+  page: 2,
+  region: { x: 0.1, y: 0.2, w: 0.5, h: 0.25 },
+  createdAt: 3000,
+}
+const attachments: BackupAttachments = { documents: [{ document: patternDocument, data: pdfBytes() }], clips: [clip] }
+/** Entrée de document telle qu'écrite dans le fichier. */
+const fileDocument = (over: Record<string, unknown> = {}) => ({
+  ...patternDocument,
+  data: toBase64(pdfBytes()),
+  ...over,
+})
 
 const full: Project = {
   ...base,
@@ -31,16 +58,16 @@ describe('serializeBackup / parseBackup', () => {
   it('relit exactement ce qui a été exporté', () => {
     const other = { ...base, id: 'p2', name: 'Bonnet' }
     const text = serializeBackup([full, other], 5000)
-    expect(parseBackup(text)).toEqual({ ok: true, projects: [full, other] })
+    expect(parseBackup(text)).toEqual({ ok: true, projects: [full, other], documents: [], clips: [] })
   })
 
   it("marque le fichier : format, version et date d'export", () => {
     const parsed = JSON.parse(serializeBackup([base], 5000))
-    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 1, exportedAt: 5000 })
+    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 2, exportedAt: 5000 })
   })
 
   it('exporte une liste vide sans erreur', () => {
-    expect(parseBackup(serializeBackup([], 1))).toEqual({ ok: true, projects: [] })
+    expect(parseBackup(serializeBackup([], 1))).toEqual({ ok: true, projects: [], documents: [], clips: [] })
   })
 
   it('accepte un compteur créé avant le premier rang (startRow = 0)', () => {
@@ -48,7 +75,7 @@ describe('serializeBackup / parseBackup', () => {
       ...base,
       tracker: { ...base.tracker, counters: [{ id: 'c0', name: 'Dès le début', kind: 'manual', startRow: 0, value: 0 }] },
     }
-    expect(parseBackup(serializeBackup([early], 1))).toEqual({ ok: true, projects: [early] })
+    expect(parseBackup(serializeBackup([early], 1))).toEqual({ ok: true, projects: [early], documents: [], clips: [] })
   })
 
   it('ignore les champs inconnus au lieu de les recopier', () => {
@@ -95,5 +122,82 @@ describe('parseBackup refuse les fichiers douteux (jamais de confiance aveugle)'
 
   it('est démesuré', () => {
     expect(failure('x'.repeat(MAX_BACKUP_CHARS + 1))).toMatch(/trop volumineux/)
+  })
+})
+
+describe('sauvegarde complète : PDF et captures de zone', () => {
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+  const withAttachments = (documents: unknown[], clips: unknown[] = []) => envelope({ documents, clips })
+
+  it('relit les PDF octet pour octet et les captures telles quelles', () => {
+    const result = parseBackup(serializeBackup([base], 1, attachments))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.documents).toHaveLength(1)
+    expect(result.documents[0]?.document).toEqual(patternDocument)
+    expect([...new Uint8Array(result.documents[0]?.data as ArrayBuffer)]).toEqual([...new Uint8Array(pdfBytes())])
+    expect(result.clips).toEqual([clip])
+  })
+
+  it('écrit les octets du PDF en base64 dans le fichier', () => {
+    const parsed = JSON.parse(serializeBackup([base], 1, attachments))
+    expect(parsed.documents).toEqual([fileDocument()])
+    expect(parsed.clips).toEqual([clip])
+  })
+
+  it('accepte une sauvegarde v1 (sans PDF ni captures)', () => {
+    const result = parseBackup(envelope({ version: 1 }))
+    expect(result).toMatchObject({ ok: true, documents: [], clips: [] })
+  })
+
+  it('ignore les champs inconnus d’un PDF ou d’une capture', () => {
+    const result = parseBackup(withAttachments([fileDocument({ secret: 'x' })], [{ ...clip, secret: 'y' }]))
+    expect(result.ok && 'secret' in (result.documents[0]?.document ?? {})).toBe(false)
+    expect(result.ok && 'secret' in (result.clips[0] ?? {})).toBe(false)
+  })
+
+  it('accepte un PDF dont l’en-tête suit quelques octets de bruit', () => {
+    const noisy = fileDocument({ data: toBase64(pdfBytes('\n\n  %PDF-1.4\n')) })
+    expect(parseBackup(withAttachments([noisy])).ok).toBe(true)
+  })
+
+  it.each([
+    ['rattaché à un projet absent de la sauvegarde', fileDocument({ projectId: 'inconnu' }), /PDF 1/],
+    ['sans page', fileDocument({ pageCount: 0 }), /PDF 1/],
+    ['sans identifiant', fileDocument({ id: '' }), /PDF 1/],
+    ['sans octets', fileDocument({ data: undefined }), /PDF 1/],
+    ['au nom démesuré', fileDocument({ name: 'x'.repeat(256) }), /PDF 1/],
+    ['dont les octets ne sont pas du base64', fileDocument({ data: 'pas du base64 !' }), /PDF 1/],
+    ['qui n’est pas un PDF', fileDocument({ data: toBase64(pdfBytes('GIF89a....')) }), /PDF 1/],
+    ['dont l’en-tête est trop loin', fileDocument({ data: toBase64(pdfBytes(`${' '.repeat(2000)}%PDF-1.7`)) }), /PDF 1/],
+  ])('refuse un PDF %s', (_label, entry, message) => {
+    expect(failure(withAttachments([entry]))).toMatch(message)
+  })
+
+  it('refuse deux PDF de même identifiant', () => {
+    expect(failure(withAttachments([fileDocument(), fileDocument()]))).toMatch(/en double/)
+  })
+
+  it.each([
+    ['rattachée à un PDF absent', { ...clip, documentId: 'inconnu' }],
+    ['au-delà des pages du PDF', { ...clip, page: 5 }],
+    ['sans page', { ...clip, page: 0 }],
+    ['dont la zone sort de la page', { ...clip, region: { x: 0.8, y: 0, w: 0.5, h: 0.5 } }],
+    ['dont la zone est minuscule', { ...clip, region: { x: 0, y: 0, w: 0.001, h: 0.5 } }],
+    ['sans identifiant', { ...clip, id: '' }],
+    ['sans zone', { ...clip, region: undefined }],
+  ])('refuse une capture %s', (_label, entry) => {
+    expect(failure(withAttachments([fileDocument()], [entry]))).toMatch(/Capture 1/)
+  })
+
+  it('refuse deux captures de même identifiant', () => {
+    expect(failure(withAttachments([fileDocument()], [clip, clip]))).toMatch(/en double/)
+  })
+
+  it('refuse un fichier dont les PDF ne forment pas une liste', () => {
+    expect(failure(envelope({ documents: 'oups' }))).toMatch(/sauvegarde/)
   })
 })

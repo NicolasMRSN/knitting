@@ -66,6 +66,15 @@ export function describeDocumentRepository(
       expect(await repository.data('d1')).toBeUndefined()
     })
 
+    it('dit si un identifiant existe, quel que soit le projet (sans lire les octets)', async () => {
+      const repository = await create()
+      await repository.add(make('d1', 'p1', 1), bytes(1))
+      expect(await repository.hasDocument('d1')).toBe(true)
+      expect(await repository.hasDocument('inconnu')).toBe(false)
+      await repository.remove('d1')
+      expect(await repository.hasDocument('d1')).toBe(false)
+    })
+
     describe('captures de zone', () => {
       const makeClip = (id: string, documentId: string, createdAt: number, name = id): Clip => ({
         id,
@@ -103,6 +112,15 @@ export function describeDocumentRepository(
         const [read] = await repository.listClips('d1')
         ;(read?.region as { x: number }).x = 0.9
         expect((await repository.listClips('d1'))[0]?.region.x).toBe(0.1)
+      })
+
+      it('dit si une capture existe, quel que soit son document', async () => {
+        const repository = await create()
+        await repository.saveClip(makeClip('a', 'd1', 1000))
+        expect(await repository.hasClip('a')).toBe(true)
+        expect(await repository.hasClip('inconnu')).toBe(false)
+        await repository.removeClip('a')
+        expect(await repository.hasClip('a')).toBe(false)
       })
 
       it('supprime une capture et ignore un identifiant inconnu', async () => {

@@ -12,6 +12,8 @@ interface UsePatternPdfOptions {
   readonly projectId: string | undefined
   readonly repository: DocumentRepository
   readonly engine: PdfEngine
+  /** Change quand les PDF du dépôt ont été modifiés ailleurs (importation d'une sauvegarde) : on les relit. */
+  readonly revision?: number
 }
 
 export interface PatternPdf {
@@ -26,7 +28,7 @@ export interface PatternPdf {
 }
 
 /** Les PDF d'un projet : liste, PDF ouvert (libéré dès qu'on le quitte) et ajout depuis un fichier. */
-export function usePatternPdf({ projectId, repository, engine }: UsePatternPdfOptions): PatternPdf {
+export function usePatternPdf({ projectId, repository, engine, revision = 0 }: UsePatternPdfOptions): PatternPdf {
   const [documents, setDocuments] = useState<readonly PatternDocument[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<{ readonly id: string; readonly handle: PdfDocumentHandle | null } | null>(null)
@@ -44,7 +46,7 @@ export function usePatternPdf({ projectId, repository, engine }: UsePatternPdfOp
     return () => {
       cancelled = true
     }
-  }, [projectId, repository])
+  }, [projectId, repository, revision])
 
   useEffect(() => {
     if (selectedKey === undefined) return

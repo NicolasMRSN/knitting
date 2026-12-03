@@ -18,6 +18,8 @@ async function setup(repository: ProjectRepository = new MemoryProjectRepository
   return { user, repository }
 }
 
+const SLOW_RENDER = 4000
+
 describe('<Tracker />', () => {
   it('affiche un chargement puis démarre au rang 1 sans pouvoir reculer', async () => {
     renderTracker(new MemoryProjectRepository())
@@ -112,10 +114,11 @@ describe('<Tracker />', () => {
       const first = renderTracker(repository, documents)
       await screen.findByRole('heading', { name: /Rang/ })
       await userEvent.setup().upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 2))
-      await screen.findByRole('img', { name: /de chale/ })
+      // pdf.js factice + jsdom : sous la charge de la couverture, 1 s (défaut) est parfois trop juste.
+      await screen.findByRole('img', { name: /de chale/ }, { timeout: SLOW_RENDER })
       first.unmount()
       renderTracker(repository, documents)
-      expect(await screen.findByRole('img', { name: 'Page 1 sur 2 de chale' })).toBeInTheDocument()
+      expect(await screen.findByRole('img', { name: 'Page 1 sur 2 de chale' }, { timeout: SLOW_RENDER })).toBeInTheDocument()
     })
 
     it('se range pendant l’édition des marqueurs magiques, et revient ensuite', async () => {

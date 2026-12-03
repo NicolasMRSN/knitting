@@ -10,6 +10,8 @@ const NONE: readonly Clip[] = []
 interface UseClipsOptions {
   readonly documentId: string | undefined
   readonly repository: DocumentRepository
+  /** Change quand les captures du dépôt ont été modifiées ailleurs (importation d'une sauvegarde) : on les relit. */
+  readonly revision?: number
 }
 
 export interface NewClip {
@@ -41,7 +43,7 @@ function merge(stored: readonly Clip[], current: readonly Clip[]): readonly Clip
  * Les captures de zone du PDF affiché : chargées avec lui, enregistrées à chaque action (règle 4 :
  * on ne perd jamais l'état de l'utilisateur). Un échec de stockage laisse l'état à l'écran inchangé.
  */
-export function useClips({ documentId, repository }: UseClipsOptions): PatternClips {
+export function useClips({ documentId, repository, revision = 0 }: UseClipsOptions): PatternClips {
   const [loaded, setLoaded] = useState<{ readonly documentId: string; readonly clips: readonly Clip[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -61,7 +63,7 @@ export function useClips({ documentId, repository }: UseClipsOptions): PatternCl
     return () => {
       cancelled = true
     }
-  }, [documentId, repository])
+  }, [documentId, repository, revision])
 
   const commit = useCallback(
     (change: (previous: readonly Clip[]) => readonly Clip[]) => {

@@ -70,6 +70,8 @@ export interface DocumentRepository {
   add(document: PatternDocument, data: ArrayBuffer): Promise<void>
   /** Octets du PDF d'origine, tels qu'ajoutés. */
   data(id: string): Promise<ArrayBuffer | undefined>
+  /** Un identifiant est-il déjà pris (par n'importe quel projet) ? Sans lire les octets. */
+  hasDocument(id: string): Promise<boolean>
   /** Supprime le document, ses octets et ses captures. */
   remove(id: string): Promise<void>
   /** Captures de zone d'un document, de la plus ancienne à la plus récente. */
@@ -77,6 +79,8 @@ export interface DocumentRepository {
   /** Ajoute ou remplace (renommer) une capture. */
   saveClip(clip: Clip): Promise<void>
   removeClip(id: string): Promise<void>
+  /** Une capture porte-t-elle déjà cet identifiant (sous n'importe quel document) ? */
+  hasClip(id: string): Promise<boolean>
 }
 
 const MIN_RENDER_SCALE = 1

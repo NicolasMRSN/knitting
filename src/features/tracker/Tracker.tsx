@@ -48,12 +48,14 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
     overrides: project?.overrides ?? NO_OVERRIDES,
     onChange: patch,
   })
+  // Incrémenté après l'importation d'une sauvegarde qui a ajouté des PDF ou des captures : on les relit.
+  const [attachmentsRevision, setAttachmentsRevision] = useState(0)
   // PDF du patron : la page regardée est retenue par PDF (tricot mystère : on passe de l'un à l'autre).
-  const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine })
+  const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine, revision: attachmentsRevision })
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
   const [notesSize, setNotesSize] = useState<NotesSize>('small')
   // Captures de zone du PDF affiché ; la capture regardée remplace la page dans les notes (état d'écran).
-  const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository })
+  const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
   const [activeClipId, setActiveClipId] = useState<string | null>(null)
 
   if (!project) {
@@ -186,7 +188,15 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
         />
       )}
       {editing && <CounterSheet key={editing.id} counter={editing} onEvent={dispatch} onClose={closeSheet} />}
-      {!magicOpen && <BackupControls repository={repository} project={project} onImported={replace} />}
+      {!magicOpen && (
+        <BackupControls
+          repository={repository}
+          documentRepository={documentRepository}
+          project={project}
+          onImported={replace}
+          onAttachmentsImported={() => setAttachmentsRevision((revision) => revision + 1)}
+        />
+      )}
     </section>
   )
 }

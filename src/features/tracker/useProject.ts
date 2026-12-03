@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { reduce, type TrackerEvent } from '../../domain/counters'
+import { updateProject, type Project, type ProjectPatch, type ProjectRepository } from '../../domain/projects'
+
+const STORAGE_UNAVAILABLE =
+  "Le stockage de l'appareil est indisponible : le suivi ne sera pas conservé. Exportez une sauvegarde dès que possible."
+const SAVE_FAILED =
+  "Le dernier changement n'est pas enregistré : stockage de l'appareil indisponible ou plein."
+
+export interface ProjectApi {
+  /** `null` pendant le chargement. */
+  readonly project: Project | null
+  /** Message à afficher quand l'état n'a pas pu être enregistré ; `null` sinon. */
+  readonly saveError: string | null
+  readonly dispatch: (event: TrackerEvent) => void
+  readonly patch: (patch: ProjectPatch) => void
+  /** Remplace le projet affiché (après une importation). */
+  readonly replace: (project: Project) => void
+}
+
+/**
+ * Charge le projet le plus récent (ou en crée un), puis écrit dans le dépôt à chaque changement :
+ * jamais d'état utilisateur perdu (CLAUDE.md règle 4). Les écritures sont mises en file pour
+ * arriver dans l'ordre. `bootstrap` doit être stable (fonction de module).
+ */
+export function useProject(
+  repository: ProjectRepository,
+  bootstrap: () => Project,
+  now: () => number = Date.now,
+): ProjectApi {
+  const [project, setProject] = useState<Project | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const savedRef = useRef<Project | null>(null)
+  const queueRef = useRef<Promise<void>>(Promise.resolve())
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      let loaded: Project
+      try {
+        const [latest] = await repository.list()
+        loaded = latest ?? bootstrap()
+        if (!latest) await repository.save(loaded)
+      } catch {
+        loaded = bootstrap()
+        if (!cancelled) setSaveError(STORAGE_UNAVAILABLE)
+      }
+      savedRef.current = loaded
+      if (!cancelled) setProject(loaded)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [repository, bootstrap])
+
+  useEffect(() => {
+    if (!project || project === savedRef.current) return
+    savedRef.current = project
+    queueRef.current = queueRef.current
+      .then(() => repository.save(project))
+      .then(
+        () => setSaveError(null),
+        () => setSaveError(SAVE_FAILED),
+      )
+  }, [project, repository])
+
+  const dispatch = useCallback(
+    (event: TrackerEvent) => {
+      const at = now()
+      // Les rappels déclenchés (`triggered`) seront affichés par l'UI des compteurs.
+      setProject((current) => current && updateProject(current, { tracker: reduce(current.tracker, event).state }, at))
+    },
+    [now],
+  )
+
+  const patch = useCallback(
+    (changes: ProjectPatch) => {
+      const at = now()
+      setProject((current) => current && updateProject(current, changes, at))
+    },
+    [now],
+  )
+
+  const replace = useCallback((next: Project) => setProject(next), [])
+
+  return { project, saveError, dispatch, patch, replace }
+}

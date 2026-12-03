@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import type { ChartGeometry } from '../../domain/charts'
-
-export type RowMarkerMode = 'band' | 'inverted' | 'off'
+import type { RowMarkerMode } from '../../domain/projects'
 
 interface GridLinesProps {
   readonly geometry: ChartGeometry

@@ -24,6 +24,10 @@ export class DexieDocumentRepository implements DocumentRepository {
     return (await this.#db.documents.get(id))?.data
   }
 
+  async hasDocument(id: string): Promise<boolean> {
+    return (await this.#db.documents.where('id').equals(id).count()) > 0
+  }
+
   async remove(id: string): Promise<void> {
     // Une seule transaction : jamais de captures orphelines si l'écriture est interrompue.
     await this.#db.transaction('rw', this.#db.documents, this.#db.clips, async () => {
@@ -43,6 +47,10 @@ export class DexieDocumentRepository implements DocumentRepository {
 
   async removeClip(id: string): Promise<void> {
     await this.#db.clips.delete(id)
+  }
+
+  async hasClip(id: string): Promise<boolean> {
+    return (await this.#db.clips.where('id').equals(id).count()) > 0
   }
 
   close(): void {

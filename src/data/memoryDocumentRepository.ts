@@ -23,6 +23,10 @@ export class MemoryDocumentRepository implements DocumentRepository {
     return this.#documents.get(id)?.data.slice(0)
   }
 
+  async hasDocument(id: string): Promise<boolean> {
+    return this.#documents.has(id)
+  }
+
   async remove(id: string): Promise<void> {
     this.#documents.delete(id)
     for (const clip of this.#clips.values()) if (clip.documentId === id) this.#clips.delete(clip.id)
@@ -41,5 +45,9 @@ export class MemoryDocumentRepository implements DocumentRepository {
 
   async removeClip(id: string): Promise<void> {
     this.#clips.delete(id)
+  }
+
+  async hasClip(id: string): Promise<boolean> {
+    return this.#clips.has(id)
   }
 }

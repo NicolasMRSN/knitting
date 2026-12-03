@@ -51,14 +51,14 @@ Règle de dépendance : `ui` → `features` → `domain` ; `data` implémente de
 
 ## Commandes
 
-À renseigner dès l'initialisation du projet (`package.json` n'existe pas encore) :
-
 ```
-npm run dev        # serveur de dev + proxy Ravelry
-npm run test       # Vitest (unitaires)
-npm run test:e2e   # Playwright
+npm run dev            # serveur de dev Vite (le proxy Ravelry arrivera avec server/)
+npm test               # Vitest (unitaires + composants) ; npm run test:coverage pour la couverture
+npm run test:e2e       # Playwright (à venir)
 npm run lint && npm run typecheck && npm run build
 ```
+
+Seuils de couverture appliqués par `vite.config.ts` : ≥ 80 % global, 100 % sur `src/domain/`. La maquette validée vit dans `docs/mockups/playground.html` (référence visuelle et comportementale ; le code fait foi une fois la fonctionnalité livrée, ADR-0008).
 
 ## Workflow de développement
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import {
   beginPinch,
+  cellAt,
   colLabelStep,
   colLeft,
   columnAt,
@@ -48,6 +49,10 @@ interface ChartViewProps {
   readonly stitch: number
   readonly mode: RowMarkerMode
   readonly onSelectColumn: (stitch: number) => void
+  /** Édition des marqueurs : un tap renvoie la case touchée au lieu de marquer la colonne (pas de double-tap de zoom). */
+  readonly onTapCell?: ((cell: { readonly row: number; readonly stitch: number }) => void) | undefined
+  /** Case d'exemple à entourer pendant l'édition. */
+  readonly sample?: { readonly row: number; readonly stitch: number } | null
 }
 
 /**
@@ -64,6 +69,8 @@ export function ChartView({
   stitch,
   mode,
   onSelectColumn,
+  onTapCell,
+  sample = null,
 }: ChartViewProps) {
   const geometry = useMemo(() => geometryOf(chart), [chart])
   const { frame, view, measure, goTo, current, stop, zoomBy, toggle } = useChartView(geometry, row, stitch)
@@ -162,6 +169,11 @@ export function ChartView({
   // Un tap marque la colonne (après un court délai pour laisser place au double-tap) ; double-tap : tout voir ⇄ zoom de travail.
   const handleTap = (point: Point) => {
     if (!frame) return
+    if (onTapCell) {
+      const cell = cellAt(frame, current(), point)
+      if (cell) onTapCell(cell)
+      return
+    }
     const now = Date.now()
     const previous = lastTap.current
     if (now - previous.time < TAP_MS && Math.hypot(point.x - previous.x, point.y - previous.y) < TAP_SLOP_PX) {
@@ -293,7 +305,7 @@ export function ChartView({
               <rect className="chart-paper" width="100%" height="100%" />
               <ChartCells chart={chart} markers={markers} overrides={overrides} showRunCounts={showRunCounts} lowDetail={lowDetail} />
               <GridLines geometry={geometry} />
-              <RowOverlay geometry={geometry} row={row} stitch={stitch} mode={mode} />
+              <RowOverlay geometry={geometry} row={row} stitch={stitch} mode={mode} sample={sample} />
             </svg>
           </div>
         </div>

@@ -25,11 +25,12 @@ interface RowOverlayProps {
   readonly geometry: ChartGeometry
   readonly row: number
   readonly stitch: number
+  readonly sample?: { readonly row: number; readonly stitch: number } | null
   readonly mode: RowMarkerMode
 }
 
 /** Rang surligné (ou tout assombri sauf le rang), colonne en cours et case courante. */
-export function RowOverlay({ geometry, row, stitch, mode }: RowOverlayProps) {
+export function RowOverlay({ geometry, row, stitch, mode, sample = null }: RowOverlayProps) {
   const { cols, rows, cellWidth, cellHeight } = geometry
   const width = cols * cellWidth
   const height = rows * cellHeight
@@ -50,6 +51,15 @@ export function RowOverlay({ geometry, row, stitch, mode }: RowOverlayProps) {
       <rect className="col-band" x={colX} y={0} width={cellWidth} height={height} />
       <line className="col-line" x1={colX + cellWidth / 2} y1={0} x2={colX + cellWidth / 2} y2={height} />
       <rect className="here-cell" x={colX} y={rowY} width={cellWidth} height={cellHeight} />
+      {sample && (
+        <rect
+          className="sample-cell"
+          x={colLeft(geometry, sample.stitch)}
+          y={(rows - sample.row) * cellHeight}
+          width={cellWidth}
+          height={cellHeight}
+        />
+      )}
     </g>
   )
 }

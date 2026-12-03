@@ -75,6 +75,35 @@ describe('<Tracker />', () => {
     expect(screen.getByRole('button', { name: 'Exporter une sauvegarde' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Importer une sauvegarde' })).toBeInTheDocument()
   })
+
+  describe('marqueurs magiques', () => {
+    it('ouvre le panneau à la place des compteurs et le referme', async () => {
+      const { user } = await setup()
+      const wand = screen.getByRole('button', { name: 'Marqueurs magiques' })
+      expect(wand).toHaveAttribute('aria-pressed', 'false')
+      await user.click(wand)
+      expect(screen.getByRole('region', { name: 'Marqueurs magiques' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Compteurs' })).not.toBeInTheDocument()
+      expect(wand).toHaveAttribute('aria-pressed', 'true')
+      await user.click(screen.getByRole('button', { name: 'Fermer les marqueurs magiques' }))
+      expect(screen.queryByRole('region', { name: 'Marqueurs magiques' })).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Compteurs' })).toBeInTheDocument()
+    })
+
+    it('liste les marqueurs du projet et enregistre un changement de couleur et de nombres', async () => {
+      const { user, repository } = await setup()
+      await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+      await user.click(screen.getByRole('button', { name: 'Endroit' }))
+      await user.click(screen.getByRole('button', { name: 'Couleur Vert' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Nombres' }))
+      await waitFor(async () => {
+        const saved = (await repository.list())[0]
+        expect(saved?.markers.find((marker) => marker.name === 'Endroit')?.color).toBe('#bdeeb0')
+        expect(saved?.showRunCounts).toBe(false)
+      })
+    })
+  })
+
   describe('compteurs', () => {
     it('crée un compteur manuel, le fait monter et enregistre sa valeur', async () => {
       const { user, repository } = await setup()

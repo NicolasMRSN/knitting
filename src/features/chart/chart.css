@@ -27,6 +27,7 @@
 .col-band { fill: rgba(217, 102, 63, .13); pointer-events: none; }
 .col-line { stroke: var(--accent); stroke-width: calc(3px * var(--ik, 1)); pointer-events: none; }
 .here-cell { fill: none; stroke: var(--primary); stroke-width: calc(3px * var(--ik, 1)); pointer-events: none; }
+.sample-cell { fill: none; stroke: var(--accent); stroke-width: calc(4px * var(--ik, 1)); stroke-dasharray: calc(8px * var(--ik, 1)) calc(5px * var(--ik, 1)); pointer-events: none; }
 
 /* Numéros hors de l'image : toujours lisibles, ils suivent le zoom. */
 .chart-corner { position: absolute; left: 0; top: 0; width: var(--lbl-w); height: var(--strip-h); background: #f6f1ea; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }

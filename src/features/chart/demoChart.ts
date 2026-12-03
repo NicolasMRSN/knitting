@@ -1,4 +1,5 @@
 import type { Chart, ChartGeometry, MagicMarker, SymbolId } from '../../domain/charts'
+import { createProject, type Project } from '../../domain/projects'
 
 /** Tailles de case en unités d'image (le zoom ne change que l'échelle de l'ensemble). */
 export const CELL_WIDTH = 30
@@ -37,3 +38,17 @@ export const DEMO_MARKERS: readonly MagicMarker[] = [
   { id: 'm2', name: 'Jetés', color: '#ffc08a', symbolId: 'o' },
   { id: 'm3', name: 'Envers', color: '#ffc2d9', symbolId: 'd' },
 ]
+
+/** Projet de départ tant que l'import de patrons n'existe pas : une grille de démonstration. */
+export function createDemoProject(): Project {
+  return {
+    ...createProject({
+      id: crypto.randomUUID(),
+      name: 'Projet de démonstration',
+      totalRows: DEMO_CHART.rows,
+      totalStitches: DEMO_CHART.cols,
+      now: Date.now(),
+    }),
+    markers: DEMO_MARKERS,
+  }
+}

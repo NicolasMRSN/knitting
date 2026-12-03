@@ -18,7 +18,8 @@ import {
   type View,
 } from '../../domain/charts'
 import { ChartCells } from './ChartCells'
-import { GridLines, RowOverlay, type RowMarkerMode } from './ChartOverlay'
+import type { RowMarkerMode } from '../../domain/projects'
+import { GridLines, RowOverlay } from './ChartOverlay'
 import { CELL_HEIGHT, CELL_WIDTH, geometryOf } from './demoChart'
 import { useChartView } from './useChartView'
 import './chart.css'

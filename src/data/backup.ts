@@ -13,7 +13,8 @@ export const MAX_BACKUP_CHARS = 20_000_000
 export const BACKUP_TOO_LARGE = 'Ce fichier est trop volumineux pour être une sauvegarde.'
 
 const positiveInt = z.int().min(1)
-const counterBase = { id: z.string().min(1), name: z.string(), startRow: positiveInt }
+// Un compteur créé avant le premier rang a startRow = 0 (makeManualCounter par défaut) : on l'accepte.
+const counterBase = { id: z.string().min(1), name: z.string(), startRow: z.int().min(0) }
 
 const counterSchema = z.discriminatedUnion('kind', [
   z.object({ ...counterBase, kind: z.literal('manual'), value: z.int() }),

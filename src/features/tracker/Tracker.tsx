@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { MagicMarker, Overrides } from '../../domain/charts'
 import type { ProjectRepository, RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
@@ -8,11 +9,16 @@ import { CounterTiles } from '../counters/CounterTiles'
 import { dueReminders, reminderKey } from '../counters/describeCounter'
 import { NewCounterSheet } from '../counters/NewCounterSheet'
 import { ReminderBanner } from '../counters/ReminderBanner'
+import { MagicPanel } from '../magic/MagicPanel'
+import { useMagicEditor } from '../magic/useMagicEditor'
 import { useProject } from './useProject'
 
 const NEXT_MODE: Record<RowMarkerMode, RowMarkerMode> = { band: 'inverted', inverted: 'off', off: 'band' }
 const MODE_LABEL: Record<RowMarkerMode, string> = { band: 'Bande', inverted: 'Inversé', off: 'Aucun' }
 const MODE_ICON: Record<RowMarkerMode, string> = { band: '◐', inverted: '◑', off: '○' }
+
+const NO_MARKERS: readonly MagicMarker[] = []
+const NO_OVERRIDES: Overrides = {}
 
 type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | null
 
@@ -26,6 +32,14 @@ export function Tracker({ repository }: TrackerProps) {
   const [sheet, setSheet] = useState<SheetState>(null)
   // Rappels acquittés : un état d'écran, sans intérêt une fois le rang passé (donc pas enregistré).
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
+  // Panneau 🪄 : à l'ouverture, un tap sur la grille choisit une case d'exemple au lieu de bouger la colonne.
+  const [magicOpen, setMagicOpen] = useState(false)
+  const magic = useMagicEditor({
+    chart: DEMO_CHART,
+    markers: project?.markers ?? NO_MARKERS,
+    overrides: project?.overrides ?? NO_OVERRIDES,
+    onChange: patch,
+  })
 
   if (!project) {
     return (
@@ -45,6 +59,15 @@ export function Tracker({ repository }: TrackerProps) {
         <h1>
           Rang {tracker.row} <small>/ {tracker.totalRows}</small>
         </h1>
+        <button
+          type="button"
+          className="mode-button"
+          aria-pressed={magicOpen}
+          aria-label="Marqueurs magiques"
+          onClick={() => setMagicOpen(!magicOpen)}
+        >
+          🪄
+        </button>
         <button
           type="button"
           className="mode-button"
@@ -68,35 +91,52 @@ export function Tracker({ repository }: TrackerProps) {
         stitch={tracker.stitch}
         mode={rowMode}
         onSelectColumn={(stitch) => dispatch({ type: 'SET_COLUMN', stitch })}
+        onTapCell={magicOpen ? magic.tapCell : undefined}
+        sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
       />
+      {magicOpen && (
+        <MagicPanel
+          chart={DEMO_CHART}
+          markers={project.markers}
+          overrides={project.overrides}
+          showRunCounts={project.showRunCounts}
+          editor={magic}
+          onToggleNumbers={(showRunCounts) => patch({ showRunCounts })}
+          onClose={() => setMagicOpen(false)}
+        />
+      )}
       <ReminderBanner
-        reminders={reminders}
+        reminders={magicOpen ? [] : reminders}
         row={tracker.row}
         onAcknowledge={() => setDismissed(new Set([...dismissed, ...reminders.map((reminder) => reminderKey(reminder.id, tracker.row))]))}
       />
-      <div className="actions">
-        <button type="button" aria-label="Rang précédent" onClick={() => dispatch({ type: 'PREV_ROW' })} disabled={tracker.row <= 1}>
-          −
-        </button>
-        <button type="button" className="primary" onClick={() => dispatch({ type: 'NEXT_ROW' })} disabled={tracker.row >= tracker.totalRows}>
-          Rang suivant ＋
-        </button>
-      </div>
-      <section className="counters" aria-label="Compteurs">
-        <div className="counters-head">
-          <h2>Compteurs</h2>
-          <button type="button" className="add-counter" onClick={() => setSheet({ kind: 'new' })}>
-            ＋ Compteur
+      {!magicOpen && (
+        <div className="actions">
+          <button type="button" aria-label="Rang précédent" onClick={() => dispatch({ type: 'PREV_ROW' })} disabled={tracker.row <= 1}>
+            −
+          </button>
+          <button type="button" className="primary" onClick={() => dispatch({ type: 'NEXT_ROW' })} disabled={tracker.row >= tracker.totalRows}>
+            Rang suivant ＋
           </button>
         </div>
-        <CounterTiles
-          counters={tracker.counters}
-          row={tracker.row}
-          dismissed={dismissed}
-          onEvent={dispatch}
-          onOpen={(counter) => setSheet({ kind: 'edit', id: counter.id })}
-        />
-      </section>
+      )}
+      {!magicOpen && (
+        <section className="counters" aria-label="Compteurs">
+          <div className="counters-head">
+            <h2>Compteurs</h2>
+            <button type="button" className="add-counter" onClick={() => setSheet({ kind: 'new' })}>
+              ＋ Compteur
+            </button>
+          </div>
+          <CounterTiles
+            counters={tracker.counters}
+            row={tracker.row}
+            dismissed={dismissed}
+            onEvent={dispatch}
+            onOpen={(counter) => setSheet({ kind: 'edit', id: counter.id })}
+          />
+        </section>
+      )}
       {sheet?.kind === 'new' && (
         <NewCounterSheet
           currentRow={tracker.row}
@@ -108,7 +148,7 @@ export function Tracker({ repository }: TrackerProps) {
         />
       )}
       {editing && <CounterSheet key={editing.id} counter={editing} onEvent={dispatch} onClose={closeSheet} />}
-      <BackupControls repository={repository} project={project} onImported={replace} />
+      {!magicOpen && <BackupControls repository={repository} project={project} onImported={replace} />}
     </section>
   )
 }

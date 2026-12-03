@@ -127,6 +127,53 @@ describe('<ChartView />', () => {
     expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(9)
   })
 
+  describe("mode édition des marqueurs (onTapCell)", () => {
+    it('un tap renvoie la case touchée tout de suite, sans marquer la colonne', () => {
+      const onTapCell = vi.fn()
+      const { viewport, onSelectColumn } = setup({ onTapCell })
+      down(viewport, 1, 95, 100)
+      up(viewport, 1, 95, 100)
+      // x = 95 + 840 → colonne 40 - 31 = 9 ; y = 100 + 728 = 828 → rang 48 - 31 = 17
+      expect(onTapCell).toHaveBeenCalledExactlyOnceWith({ row: 17, stitch: 9 })
+      act(() => vi.advanceTimersByTime(400))
+      expect(onSelectColumn).not.toHaveBeenCalled()
+    })
+
+    it('deux taps rapprochés comptent pour deux cases (pas de double-tap de zoom)', () => {
+      const onTapCell = vi.fn()
+      const { viewport, content } = setup({ onTapCell })
+      for (let i = 0; i < 2; i++) {
+        down(viewport, 1, 95, 100)
+        up(viewport, 1, 95, 100)
+        act(() => vi.advanceTimersByTime(100))
+      }
+      expect(onTapCell).toHaveBeenCalledTimes(2)
+      expect(content.style.transform).toContain('scale(1.0000)')
+    })
+
+    it("ignore un tap en dehors de l'image", () => {
+      const onTapCell = vi.fn()
+      const { viewport } = setup({ onTapCell })
+      fireEvent.click(screen.getByRole('button', { name: /Tout voir ou zoom de travail/ })) // l'image ne remplit plus le conteneur
+      act(() => vi.advanceTimersByTime(600))
+      down(viewport, 1, 355, 5)
+      up(viewport, 1, 355, 5)
+      expect(onTapCell).not.toHaveBeenCalled()
+    })
+
+    it("entoure la case d'exemple", () => {
+      const { container } = setup({ onTapCell: vi.fn(), sample: { row: 1, stitch: 1 } })
+      const sample = container.querySelector('.sample-cell')
+      expect(sample).toHaveAttribute('x', '1170')
+      expect(sample).toHaveAttribute('y', '1222') // (48 - 1) × 26
+    })
+
+    it("n'entoure rien sans exemple", () => {
+      const { container } = setup({ onTapCell: vi.fn() })
+      expect(container.querySelector('.sample-cell')).toBeNull()
+    })
+  })
+
   it('un double-tap bascule « tout voir » sans marquer de colonne', () => {
     const { viewport, content, onSelectColumn } = setup()
     for (let i = 0; i < 2; i++) {

@@ -17,42 +17,54 @@ export const BACKUP_VERSION = 2
  * ne tiendrait pas le texte en mémoire).
  */
 export const MAX_BACKUP_CHARS = 150_000_000
+/** Marge pour tout ce qui n'est pas PDF dans le fichier (projets, captures, mise en forme JSON). */
+const JSON_OVERHEAD_CHARS = 1_000_000
 export const BACKUP_TOO_LARGE = 'Ce fichier est trop volumineux pour être une sauvegarde.'
 
 const positiveInt = z.int().min(1)
+/** Bornes larges mais finies : un fichier abîmé ou retouché ne doit pas figer l'écran (grille ou bandeau de pages). */
+const MAX_DIMENSION = 10_000
+const dimension = z.int().min(1).max(MAX_DIMENSION)
+const MAX_PAGES = 10_000
 // Un compteur créé avant le premier rang a startRow = 0 (makeManualCounter par défaut) : on l'accepte.
 const counterBase = { id: z.string().min(1), name: z.string(), startRow: z.int().min(0) }
 
 const counterSchema = z.discriminatedUnion('kind', [
-  z.object({ ...counterBase, kind: z.literal('manual'), value: z.int() }),
+  z.object({ ...counterBase, kind: z.literal('manual'), value: z.int().min(0) }),
   z.object({ ...counterBase, kind: z.literal('follow'), every: positiveInt.exactOptional() }),
   z.object({ ...counterBase, kind: z.literal('rule'), every: positiveInt, times: positiveInt }),
 ])
+
+const hasUniqueIds = (items: readonly { readonly id: string }[]): boolean =>
+  new Set(items.map((item) => item.id)).size === items.length
 
 const trackerSchema = z
   .object({
     row: positiveInt,
     stitch: positiveInt,
-    totalRows: positiveInt,
-    totalStitches: positiveInt,
+    totalRows: dimension,
+    totalStitches: dimension,
     counters: z.array(counterSchema),
   })
+  .refine((tracker) => hasUniqueIds(tracker.counters), { message: 'deux compteurs ont le même identifiant', path: ['counters'] })
   .refine((tracker) => tracker.row <= tracker.totalRows && tracker.stitch <= tracker.totalStitches, {
     message: 'le rang ou la colonne dépasse la grille',
     path: ['row'],
   })
 
-const projectSchema = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-  tracker: trackerSchema,
-  markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: z.string(), symbolId: z.string() })),
-  overrides: z.record(z.string(), z.string().nullable()),
-  showRunCounts: z.boolean(),
-  rowMode: z.enum(['band', 'inverted', 'off']),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
+const projectSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string(),
+    tracker: trackerSchema,
+    markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: z.string(), symbolId: z.string() })),
+    overrides: z.record(z.string(), z.string().nullable()),
+    showRunCounts: z.boolean(),
+    rowMode: z.enum(['band', 'inverted', 'off']),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+  })
+  .refine((project) => hasUniqueIds(project.markers), { message: 'deux repères ont le même identifiant', path: ['markers'] })
 
 /** Un nom de fichier fait au plus 255 caractères : au-delà, le fichier a été retouché. */
 const MAX_DOCUMENT_NAME = 255
@@ -61,7 +73,7 @@ const documentSchema = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
   name: z.string().max(MAX_DOCUMENT_NAME),
-  pageCount: positiveInt,
+  pageCount: z.int().min(1).max(MAX_PAGES),
   addedAt: z.number(),
   data: z.string(),
 })
@@ -106,6 +118,15 @@ export type ParsedBackup =
       readonly clips: Clip[]
     }
   | { readonly ok: false; readonly error: string }
+
+/**
+ * Vrai si les PDF, une fois en base64, feraient un fichier que l'import refuserait (`MAX_BACKUP_CHARS`) :
+ * mieux vaut le dire à l'export que laisser croire à une sauvegarde qu'on ne pourra pas restaurer.
+ */
+export function willExceedBackupLimit(attachments: BackupAttachments): boolean {
+  const chars = attachments.documents.reduce((sum, { data }) => sum + Math.ceil(data.byteLength / 3) * 4, 0)
+  return chars + JSON_OVERHEAD_CHARS > MAX_BACKUP_CHARS
+}
 
 export function serializeBackup(
   projects: readonly Project[],

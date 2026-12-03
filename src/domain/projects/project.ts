@@ -32,6 +32,8 @@ export interface MergeResult {
   readonly updated: number
   /** Projets locaux conservés (plus récents ou identiques). */
   readonly kept: number
+  /** Les seuls à écrire : ajoutés ou mis à jour. Réécrire les autres risquerait d'écraser un tap plus récent. */
+  readonly changed: readonly Project[]
 }
 
 const DEFAULT_NAME = 'Mon projet'
@@ -77,19 +79,22 @@ export function mergeProjects(local: readonly Project[], incoming: readonly Proj
   let added = 0
   let updated = 0
   let kept = 0
+  const changed: Project[] = []
   for (const candidate of incoming) {
     const existing = byId.get(candidate.id)
     if (!existing) {
       byId.set(candidate.id, candidate)
+      changed.push(candidate)
       added++
     } else if (candidate.updatedAt > existing.updatedAt) {
       byId.set(candidate.id, candidate)
+      changed.push(candidate)
       updated++
     } else {
       kept++
     }
   }
-  return { projects: [...byId.values()], added, updated, kept }
+  return { projects: [...byId.values()], added, updated, kept, changed }
 }
 
 /** Interface déclarée dans le domaine ; `data/` l'implémente (Dexie, mémoire). */

@@ -85,6 +85,17 @@ describe('mergeProjects (ADR-0005 : dernier updatedAt gagnant)', () => {
     expect(tie.kept).toBe(1)
   })
 
+  it('liste les projets à écrire : seulement les ajoutés et les mis à jour', () => {
+    const stale = make({ id: 'p1', updatedAt: 1000 })
+    const fresh = make({ id: 'p2', updatedAt: 5000 })
+    const result = mergeProjects(
+      [stale, fresh],
+      [make({ id: 'p1', updatedAt: 2000 }), make({ id: 'p2', updatedAt: 10 }), make({ id: 'p3' })],
+    )
+    expect(result.changed.map((project) => project.id)).toEqual(['p1', 'p3'])
+    expect(mergeProjects([stale], [make({ id: 'p1', updatedAt: 10 })]).changed).toEqual([])
+  })
+
   it('conserve les projets locaux absents du fichier importé', () => {
     const other = make({ id: 'p2' })
     expect(mergeProjects([other], [make()]).projects).toHaveLength(2)

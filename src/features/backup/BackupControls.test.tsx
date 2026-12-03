@@ -20,7 +20,8 @@ const torsades: Clip = {
   createdAt: 3000,
 }
 
-async function setup(local: readonly Project[] = [mine]) {
+/** `displayed` : le projet à l'écran, éventuellement plus récent que la base (tap pas encore écrit). */
+async function setup(local: readonly Project[] = [mine], displayed?: Project) {
   const repository = new MemoryProjectRepository()
   await repository.saveMany(local)
   const documentRepository = new MemoryDocumentRepository()
@@ -31,7 +32,7 @@ async function setup(local: readonly Project[] = [mine]) {
     <BackupControls
       repository={repository}
       documentRepository={documentRepository}
-      project={local[0] ?? mine}
+      project={displayed ?? local[0] ?? mine}
       onImported={onImported}
       onAttachmentsImported={onAttachmentsImported}
     />,
@@ -81,6 +82,27 @@ describe('<BackupControls />', () => {
     await upload(user, serializeBackup([{ ...mine, name: 'Vieux', updatedAt: 10 }], 1))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 conservé'))
     expect((await repository.get('p1'))?.name).toBe('Pull')
+  })
+
+  // Règle 4 : un tap fait pendant l'import ne doit jamais être écrasé par une version plus ancienne.
+  it("n'écrit que les projets ajoutés ou mis à jour, jamais les autres", async () => {
+    const { user, repository } = await setup()
+    const saveMany = vi.spyOn(repository, 'saveMany')
+    const other = { ...mine, id: 'p2', name: 'Bonnet', updatedAt: 9000 }
+    await upload(user, serializeBackup([other, { ...mine, updatedAt: 500 }], 1))
+    await waitFor(() => expect(saveMany).toHaveBeenCalledOnce())
+    expect(saveMany.mock.calls[0]?.[0]).toEqual([other])
+  })
+
+  it("compare avec le projet affiché, plus récent que la base, et ne l'écrase pas", async () => {
+    const shown = { ...mine, updatedAt: 5000, tracker: { ...mine.tracker, row: 12 } }
+    const { user, repository, onImported } = await setup([mine], shown)
+    const saveMany = vi.spyOn(repository, 'saveMany')
+    await upload(user, serializeBackup([{ ...mine, name: 'Fichier', updatedAt: 3000 }], 1))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 conservé'))
+    expect(saveMany).not.toHaveBeenCalled()
+    expect(onImported).not.toHaveBeenCalled()
+    expect((await repository.get('p1'))?.tracker.row).toBe(mine.tracker.row)
   })
 
   it('refuse un fichier invalide sans toucher aux projets', async () => {
@@ -148,6 +170,15 @@ describe('<BackupControls />', () => {
     vi.spyOn(documentRepository, 'add').mockRejectedValue(new Error('quota'))
     await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [] }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/PDF.*stockage/)
+  })
+
+  it('refuse d’exporter une sauvegarde qui ne pourrait pas être réimportée', async () => {
+    const { user, documentRepository } = await setup()
+    vi.spyOn(documentRepository, 'listByProject').mockResolvedValue([chale])
+    vi.spyOn(documentRepository, 'data').mockResolvedValue(new ArrayBuffer(115_000_000))
+    await user.click(screen.getByRole('button', { name: 'Exporter une sauvegarde' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/trop volumineuse/)
+    expect(click).not.toHaveBeenCalled()
   })
 
   it("signale un échec d'export", async () => {

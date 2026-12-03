@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { BACKUP_TOO_LARGE, MAX_BACKUP_CHARS, parseBackup, serializeBackup } from '../../data/backup'
+import { BACKUP_TOO_LARGE, MAX_BACKUP_CHARS, parseBackup, serializeBackup, willExceedBackupLimit } from '../../data/backup'
 import { exportAttachments, importAttachments, type ImportedAttachments } from '../../data/backupAttachments'
 import type { DocumentRepository } from '../../domain/documents'
 import { mergeProjects, type Project, type ProjectRepository } from '../../domain/projects'
@@ -20,6 +20,8 @@ type Message = { readonly kind: 'ok' | 'error'; readonly text: string }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`
 
+const EXPORT_TOO_LARGE =
+  "Cette sauvegarde serait trop volumineuse pour être réimportée : retirez des PDF du projet avant d'exporter."
 const ATTACHMENTS_NOT_SAVED =
   "Les projets sont importés, mais les PDF n'ont pas pu être enregistrés : l'espace de stockage est peut-être plein."
 
@@ -34,13 +36,16 @@ function summary(added: number, updated: number, kept: number, attachments: Impo
   return `Sauvegarde importée : ${parts.join(', ') || 'aucun projet dans ce fichier'}.`
 }
 
+const REVOKE_DELAY_MS = 10_000
+
 function download(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
   link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  // Safari/iOS peut perdre le téléchargement si l'URL est révoquée tout de suite.
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
 }
 
 /**
@@ -61,6 +66,10 @@ export function BackupControls({
     try {
       const { projects } = mergeProjects(await repository.list(), [project])
       const attachments = await exportAttachments(projects, documentRepository)
+      if (willExceedBackupLimit(attachments)) {
+        setMessage({ kind: 'error', text: EXPORT_TOO_LARGE })
+        return
+      }
       const now = Date.now()
       const day = new Date(now).toISOString().slice(0, 10)
       const json = serializeBackup(projects, now, attachments)
@@ -88,11 +97,13 @@ export function BackupControls({
         setMessage({ kind: 'error', text: parsed.error })
         return
       }
-      const merged = mergeProjects(await repository.list(), parsed.projects)
-      await repository.saveMany(merged.projects)
-      if (merged.added + merged.updated > 0) {
-        const latest = merged.projects.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a))
-        onImported(latest)
+      // Le projet affiché peut être plus récent que la base (tap pas encore écrit) : il fait partie du local.
+      const local = mergeProjects(await repository.list(), [project]).projects
+      const merged = mergeProjects(local, parsed.projects)
+      // On n'écrit que ce qui change : réécrire le reste depuis cet instantané écraserait un tap plus récent.
+      if (merged.changed.length > 0) {
+        await repository.saveMany(merged.changed)
+        onImported(merged.changed.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a)))
       }
       let attachments: ImportedAttachments
       try {

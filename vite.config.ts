@@ -29,7 +29,9 @@ export default defineConfig({
       },
       workbox: {
         // Tout ce qui sert à tricoter est précaché : l'application s'ouvre sans réseau (CLAUDE.md règle 3).
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
+        // `mjs` : le worker pdf.js, indispensable pour lire le PDF du patron sans réseau.
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,webmanifest,woff2}'],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },
@@ -43,7 +45,16 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx', 'src/test-setup.ts', 'src/pwa/useServiceWorker.ts'],
+      // Hors couverture : points d'entrée et adaptateurs sans logique (pdf.js, service worker),
+      // vérifiés dans un vrai navigateur ; le faux moteur de test n'est pas du code livré.
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/main.tsx',
+        'src/test-setup.ts',
+        'src/pwa/useServiceWorker.ts',
+        'src/features/pdf-viewer/pdfjsEngine.ts',
+        'src/features/pdf-viewer/fakePdfEngine.ts',
+      ],
       // Règle du projet : ≥ 80 % global, 100 % sur le domaine (CLAUDE.md)
       thresholds: {
         lines: 80,

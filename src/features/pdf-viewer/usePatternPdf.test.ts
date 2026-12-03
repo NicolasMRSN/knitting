@@ -1,0 +1,103 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
+import { createDocument } from '../../domain/documents'
+import { fakePdfBytes, fakePdfEngine } from './fakePdfEngine'
+import { usePatternPdf } from './usePatternPdf'
+
+const file = (name: string, pageCount: number) => new File([fakePdfBytes(pageCount)], name, { type: 'application/pdf' })
+
+/** `null` = aucun projet ouvert (un `undefined` activerait la valeur par défaut). */
+async function setup(projectId: string | null = 'p1') {
+  const repository = new MemoryDocumentRepository()
+  const engine = fakePdfEngine()
+  const hook = renderHook(() => usePatternPdf({ projectId: projectId ?? undefined, repository, engine }))
+  return { repository, engine, ...hook }
+}
+
+describe('usePatternPdf', () => {
+  it("ne fait rien tant qu'il n'y a pas de projet", async () => {
+    const { result } = await setup(null)
+    expect(result.current).toMatchObject({ documents: [], selected: undefined, handle: null, status: 'idle', error: null })
+  })
+
+  it('reste « vide » quand le projet n’a pas de PDF', async () => {
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.documents).toEqual([]))
+    expect(result.current.status).toBe('idle')
+  })
+
+  it("ouvre le dernier PDF ajouté d'un projet déjà garni", async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.add(createDocument({ id: 'a', projectId: 'p1', fileName: 'semaine1.pdf', pageCount: 2, now: 1 }), fakePdfBytes(2))
+    await repository.add(createDocument({ id: 'b', projectId: 'p1', fileName: 'semaine2.pdf', pageCount: 4, now: 2 }), fakePdfBytes(4))
+    const engine = fakePdfEngine()
+    const { result } = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine }))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.selected?.id).toBe('b')
+    expect(result.current.handle?.pageCount).toBe(4)
+    expect(result.current.documents.map((document) => document.name)).toEqual(['semaine1', 'semaine2'])
+  })
+
+  it('ajoute un PDF : il est enregistré, sélectionné et ouvert', async () => {
+    const { result, repository } = await setup()
+    await act(() => result.current.addFile(file('chale.pdf', 3)))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.selected).toMatchObject({ name: 'chale', pageCount: 3, projectId: 'p1' })
+    expect(result.current.handle?.pageCount).toBe(3)
+    expect(await repository.listByProject('p1')).toHaveLength(1)
+  })
+
+  it("refuse un fichier illisible sans rien enregistrer, et efface l'erreur à l'ajout suivant", async () => {
+    const { result, repository } = await setup()
+    await act(() => result.current.addFile(file('photo.pdf', 0)))
+    expect(result.current.error).toMatch(/pas un PDF lisible/)
+    expect(await repository.listByProject('p1')).toEqual([])
+    await act(() => result.current.addFile(file('bon.pdf', 2)))
+    expect(result.current.error).toBeNull()
+  })
+
+  it("signale un stockage qui refuse l'écriture", async () => {
+    const { result, repository } = await setup()
+    repository.add = () => Promise.reject(new Error('quota'))
+    await act(() => result.current.addFile(file('gros.pdf', 2)))
+    expect(result.current.error).toMatch(/enregistrer/)
+    expect(result.current.documents).toEqual([])
+  })
+
+  it('change de PDF et libère celui qu’on quitte', async () => {
+    const { result, engine } = await setup()
+    await act(() => result.current.addFile(file('un.pdf', 2)))
+    await act(() => result.current.addFile(file('deux.pdf', 5)))
+    await waitFor(() => expect(result.current.handle?.pageCount).toBe(5))
+    const [first] = result.current.documents
+    act(() => result.current.select(first?.id ?? ''))
+    await waitFor(() => expect(result.current.handle?.pageCount).toBe(2))
+    // Tout ce qui n'est plus affiché est détruit : il ne reste qu'un PDF ouvert.
+    const live = engine.handles.filter((handle) => handle.destroy.mock.calls.length === 0)
+    expect(live).toHaveLength(1)
+  })
+
+  it('signale un PDF stocké qui ne s’ouvre plus', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.add(createDocument({ id: 'a', projectId: 'p1', fileName: 'abime.pdf', pageCount: 1, now: 1 }), fakePdfBytes(0))
+    const { result } = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine: fakePdfEngine() }))
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current.error).toMatch(/ouvrir/)
+    expect(result.current.handle).toBeNull()
+  })
+
+  it('libère le PDF ouvert au démontage', async () => {
+    const { result, engine, unmount } = await setup()
+    await act(() => result.current.addFile(file('a.pdf', 2)))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    unmount()
+    expect(engine.handles.every((handle) => handle.destroy.mock.calls.length > 0)).toBe(true)
+  })
+
+  it('refuse d’ajouter sans projet', async () => {
+    const { result } = await setup(null)
+    await act(() => result.current.addFile(file('a.pdf', 2)))
+    expect(result.current.documents).toEqual([])
+  })
+})

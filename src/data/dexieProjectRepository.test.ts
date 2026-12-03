@@ -22,8 +22,7 @@ describe('base IndexedDB', () => {
     expect(await reopened.get('p1')).toEqual(project)
   })
 
-  // Schéma v1 : aucune migration à tester pour l'instant. La première évolution du schéma ajoutera
-  // ici un test « base v1 remplie → ouverture en v2 → rien de perdu » (règle 4 de CLAUDE.md).
+  // La migration v1 → v2 (ajout des documents) est testée dans dexieDocumentRepository.test.ts.
 
   it('crée un dépôt par défaut sur la base « knitting »', () => {
     const repository = new DexieProjectRepository()

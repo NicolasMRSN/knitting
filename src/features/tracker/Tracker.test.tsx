@@ -1,20 +1,26 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
 import type { ProjectRepository } from '../../domain/projects'
+import { fakePdfBytes, fakePdfEngine } from '../pdf-viewer/fakePdfEngine'
 import { Tracker } from './Tracker'
+
+function renderTracker(repository: ProjectRepository, documents = new MemoryDocumentRepository()) {
+  return render(<Tracker repository={repository} documentRepository={documents} pdfEngine={fakePdfEngine()} />)
+}
 
 async function setup(repository: ProjectRepository = new MemoryProjectRepository()) {
   const user = userEvent.setup()
-  render(<Tracker repository={repository} />)
+  renderTracker(repository)
   await screen.findByRole('heading', { name: /Rang/ })
   return { user, repository }
 }
 
 describe('<Tracker />', () => {
   it('affiche un chargement puis démarre au rang 1 sans pouvoir reculer', async () => {
-    render(<Tracker repository={new MemoryProjectRepository()} />)
+    renderTracker(new MemoryProjectRepository())
     expect(screen.getByRole('status')).toHaveTextContent(/Chargement/)
     expect(await screen.findByRole('heading', { name: /Rang 1/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Rang précédent' })).toBeDisabled()
@@ -52,7 +58,7 @@ describe('<Tracker />', () => {
     await waitFor(async () => expect((await repository.list())[0]?.tracker.row).toBe(3))
 
     document.body.innerHTML = ''
-    render(<Tracker repository={repository} />)
+    renderTracker(repository)
     expect(await screen.findByRole('heading', { name: /Rang 3/ })).toBeInTheDocument()
   })
 
@@ -74,6 +80,63 @@ describe('<Tracker />', () => {
     await setup()
     expect(screen.getByRole('button', { name: 'Exporter une sauvegarde' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Importer une sauvegarde' })).toBeInTheDocument()
+  })
+
+  describe('PDF du patron', () => {
+    const pdf = (name: string, pageCount: number) => new File([fakePdfBytes(pageCount)], name, { type: 'application/pdf' })
+
+    it('invite à ajouter un PDF, puis montre le bandeau des pages et la page dans les notes', async () => {
+      const { user } = await setup()
+      expect(screen.getByText(/Ajoutez le PDF de votre patron/)).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Pages du PDF' })).not.toBeInTheDocument()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
+      expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
+      expect(await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'chale' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('change de page au bandeau et garde la page de chaque PDF', async () => {
+      const { user } = await setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine1.pdf', 4))
+      await user.click(await screen.findByRole('button', { name: 'Page 3' }))
+      expect(await screen.findByRole('img', { name: 'Page 3 sur 4 de semaine1' })).toBeInTheDocument()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
+      expect(await screen.findByRole('img', { name: 'Page 1 sur 2 de semaine2' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'semaine1' }))
+      expect(await screen.findByRole('img', { name: 'Page 3 sur 4 de semaine1' })).toBeInTheDocument()
+    })
+
+    it('retrouve le PDF à la réouverture', async () => {
+      const repository = new MemoryProjectRepository()
+      const documents = new MemoryDocumentRepository()
+      const first = renderTracker(repository, documents)
+      await screen.findByRole('heading', { name: /Rang/ })
+      await userEvent.setup().upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 2))
+      await screen.findByRole('img', { name: /de chale/ })
+      first.unmount()
+      renderTracker(repository, documents)
+      expect(await screen.findByRole('img', { name: 'Page 1 sur 2 de chale' })).toBeInTheDocument()
+    })
+
+    it('se range pendant l’édition des marqueurs magiques, et revient ensuite', async () => {
+      const { user } = await setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 2))
+      await screen.findByRole('group', { name: 'Pages du PDF' })
+      await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+      expect(screen.queryByRole('group', { name: 'Pages du PDF' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Notes et page du PDF' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Fermer les marqueurs magiques' }))
+      expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
+    })
+
+    it('réduit les notes pour laisser la place à la grille', async () => {
+      const { user } = await setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 2))
+      await screen.findByRole('img', { name: /de chale/ })
+      await user.click(screen.getByRole('button', { name: 'Changer la taille des notes' })) // grand
+      await user.click(screen.getByRole('button', { name: 'Changer la taille des notes' })) // réduit
+      expect(screen.queryByRole('img', { name: /de chale/ })).not.toBeInTheDocument()
+    })
   })
 
   describe('marqueurs magiques', () => {

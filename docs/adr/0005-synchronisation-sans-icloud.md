@@ -16,6 +16,15 @@ Niveaux de sync, du plus simple au plus ambitieux, derrière une interface `Sync
 2. **Dropbox** : OAuth 2 **PKCE** (sans secret, faisable depuis le navigateur) pour importer des PDF et déposer des sauvegardes d'état.
 3. **Plus tard** : sync automatique multi-appareils (CRDT type Yjs/Automerge ou backend), CloudKit JS seulement si le besoin est confirmé.
 
+### Format de la sauvegarde JSON (livré)
+
+- `knitting-backup` **v2** : `projects`, `documents` (métadonnées + octets du PDF en base64) et `clips` (captures de zone). Une **v1** (projets seuls) reste importable ; un fichier d'une version plus récente est refusé avec un message clair.
+- Le fichier vient de l'extérieur : tout est validé (zod) **avant** d'écrire en base. Un PDF doit avoir un projet de la sauvegarde, un base64 lisible et l'en-tête `%PDF-` dans le premier Ko ; une capture doit viser un PDF de la sauvegarde, une page qui existe et une zone valide (règle du domaine, `createClip`). Un seul défaut refuse tout le fichier.
+- Import = fusion qui n'ajoute que ce qui manque : l'existant l'emporte (projets : dernier `updatedAt` ; PDF et captures : jamais remplacés). Importer deux fois le même fichier ne change rien. Un identifiant de PDF ou de capture déjà pris **par un autre projet** (fichier retouché, collision) n'est jamais écrasé ni déplacé, et les captures du fichier ne s'accrochent pas au PDF local qui le porte (`hasDocument` / `hasClip`, revue de sécurité).
+- Taille : plafond de 150 M de caractères (PDF en base64 : +33 %). Export et import se font en mémoire ; une archive `.zip` en flux n'est à envisager que si des patrons de plusieurs centaines de Mo deviennent courants.
+- Limites connues : un PDF n'est vérifié que par son en-tête `%PDF-` (pas ouvert avec pdf.js à l'import : un PDF corrompu s'ajoute puis affiche « Impossible d'ouvrir ce PDF ») ; le pic mémoire d'un import approche plusieurs fois la taille du fichier ; un PDF supprimé localement revient si on réimporte une ancienne sauvegarde.
+- Un PDF dont les octets manquent en base n'est pas exporté (ni ses captures), plutôt que de bloquer toute la sauvegarde.
+
 Résolution de conflits : par projet, dernier `updatedAt` gagnant pour les champs scalaires ; les compteurs fusionnent par **journal d'événements** (voir ADR-0006) plutôt que par valeur.
 
 ## Alternatives Considered

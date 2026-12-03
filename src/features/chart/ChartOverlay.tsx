@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import type { ChartGeometry } from '../../domain/charts'
+import { colLeft, type ChartGeometry } from '../../domain/charts'
 import type { RowMarkerMode } from '../../domain/projects'
 
 interface GridLinesProps {
@@ -34,7 +34,7 @@ export function RowOverlay({ geometry, row, stitch, mode }: RowOverlayProps) {
   const width = cols * cellWidth
   const height = rows * cellHeight
   const rowY = (rows - row) * cellHeight
-  const colX = (stitch - 1) * cellWidth
+  const colX = colLeft(geometry, stitch)
   return (
     <g>
       {mode === 'inverted' && (

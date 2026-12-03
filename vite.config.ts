@@ -1,9 +1,40 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      // « prompt » : on ne recharge jamais la page de force pendant qu'on tricote.
+      registerType: 'prompt',
+      includeAssets: ['icon.svg', 'icons/apple-touch-icon.png'],
+      manifest: {
+        name: 'Knitting — compagnon de tricot',
+        short_name: 'Knitting',
+        description: 'Suivi de rang, compteurs et grilles de tricot, hors ligne.',
+        lang: 'fr',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#faf6f0',
+        theme_color: '#2f5d62',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        // Tout ce qui sert à tricoter est précaché : l'application s'ouvre sans réseau (CLAUDE.md règle 3).
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
+        navigateFallback: 'index.html',
+        cleanupOutdatedCaches: true,
+      },
+    }),
+  ],
   test: {
     environment: 'jsdom',
     globals: true,
@@ -12,7 +43,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx', 'src/test-setup.ts'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx', 'src/test-setup.ts', 'src/pwa/useServiceWorker.ts'],
       // Règle du projet : ≥ 80 % global, 100 % sur le domaine (CLAUDE.md)
       thresholds: {
         lines: 80,

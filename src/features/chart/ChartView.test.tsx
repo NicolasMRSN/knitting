@@ -4,8 +4,9 @@ import { ChartView } from './ChartView'
 import { DEMO_CHART, DEMO_MARKERS } from './demoChart'
 
 // Conteneur simulé 360 × 520 (src/test-setup.ts) → « tout voir » = 0,3 ; zoom de travail = 1.
-// Au départ (rang 1, colonne 1) la vue est calée en bas à gauche : translate(0px, -728px) scale(1).
-const START = 'translate(0.00px, -728.00px) scale(1.0000)'
+// Au départ (rang 1, colonne 1) la vue est calée en bas à DROITE (le tricot se lit de droite à gauche) :
+// translate(-840px, -728px) scale(1).
+const START = 'translate(-840.00px, -728.00px) scale(1.0000)'
 
 const baseProps = {
   chart: DEMO_CHART,
@@ -44,6 +45,14 @@ describe('<ChartView />', () => {
     expect(content.style.transform).toBe(START)
   })
 
+  it('lit la grille de droite à gauche : la colonne 1 est la case de droite', () => {
+    const { container, rerender, onSelectColumn } = setup()
+    const hereX = () => container.querySelector('.here-cell')?.getAttribute('x')
+    expect(hereX()).toBe('1170') // (40 - 1) × 30
+    rerender(<ChartView {...baseProps} stitch={40} onSelectColumn={onSelectColumn} />)
+    expect(hereX()).toBe('0')
+  })
+
   it('zoome avec les boutons (jamais un geste seul)', () => {
     const { content } = setup()
     fireEvent.click(screen.getByRole('button', { name: 'Zoom avant' }))
@@ -73,10 +82,10 @@ describe('<ChartView />', () => {
   it("déplace l'image au doigt, sans marquer de colonne", () => {
     const { viewport, content, onSelectColumn } = setup()
     down(viewport, 1, 100, 100)
-    move(viewport, 1, 60, 100)
-    up(viewport, 1, 60, 100)
+    move(viewport, 1, 140, 100)
+    up(viewport, 1, 140, 100)
     act(() => vi.advanceTimersByTime(400))
-    expect(content.style.transform).toContain('translate(-40.00px, -728.00px)')
+    expect(content.style.transform).toContain('translate(-800.00px, -728.00px)')
     expect(onSelectColumn).not.toHaveBeenCalled()
   })
 
@@ -114,7 +123,8 @@ describe('<ChartView />', () => {
     up(viewport, 1, 95, 100)
     expect(onSelectColumn).not.toHaveBeenCalled()
     act(() => vi.advanceTimersByTime(300))
-    expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(4)
+    // x = 95 + 840 = 935 → 32e case depuis la gauche → colonne 40 - 31 = 9
+    expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(9)
   })
 
   it('un double-tap bascule « tout voir » sans marquer de colonne', () => {
@@ -155,26 +165,27 @@ describe('<ChartView />', () => {
   it('molette seule : déplace verticalement', () => {
     const { viewport, content } = setup()
     fireEvent.wheel(viewport, { deltaY: -100, deltaX: 0 })
-    expect(content.style.transform).toContain('translate(0.00px, -628.00px)')
+    expect(content.style.transform).toContain('translate(-840.00px, -628.00px)')
   })
 
   describe('poignée de colonne', () => {
     it('suit les flèches du clavier', () => {
       const { onSelectColumn } = setup({ stitch: 5 })
       const slider = screen.getByRole('slider')
-      fireEvent.keyDown(slider, { key: 'ArrowRight' })
-      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
+      // colonne 1 à droite : flèche gauche = numéro suivant, flèche droite = numéro précédent
       fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
+      fireEvent.keyDown(slider, { key: 'ArrowRight' })
       expect(onSelectColumn).toHaveBeenLastCalledWith(4)
     })
 
     it('reste dans la grille aux deux extrémités', () => {
       const first = setup({ stitch: 1 })
-      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' })
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' })
       expect(first.onSelectColumn).toHaveBeenLastCalledWith(1)
       first.unmount()
       const last = setup({ stitch: 40 })
-      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' })
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' })
       expect(last.onSelectColumn).toHaveBeenLastCalledWith(40)
     })
 
@@ -188,12 +199,12 @@ describe('<ChartView />', () => {
       const { onSelectColumn } = setup()
       const slider = screen.getByRole('slider')
       fireEvent.pointerDown(slider, { pointerId: 1, clientX: 95, clientY: 10 })
-      expect(onSelectColumn).toHaveBeenLastCalledWith(4)
+      expect(onSelectColumn).toHaveBeenLastCalledWith(9)
       fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
       expect(onSelectColumn).toHaveBeenCalledTimes(1) // pas de capture : un survol ne déplace rien
       slider.hasPointerCapture = () => true
       fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
-      expect(onSelectColumn).toHaveBeenLastCalledWith(7)
+      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
     })
   })
 

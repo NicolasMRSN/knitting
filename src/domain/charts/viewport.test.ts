@@ -8,6 +8,7 @@ import {
   clampScale,
   clampView,
   colLabelStep,
+  colLeft,
   columnAt,
   contentSize,
   easeOutCubic,
@@ -104,12 +105,14 @@ describe('vues', () => {
   })
 
   it('centerOn place le rang et la colonne courants au centre', () => {
-    expect(centerOn(frame, 1, 24, 20)).toEqual({ scale: 1, x: -405, y: -377 })
+    expect(centerOn(frame, 1, 24, 20)).toEqual({ scale: 1, x: -435, y: -377 })
   })
 
   it('centerOn reste dans les bords quand le rang est au coin', () => {
-    expect(centerOn(frame, 1, 48, 1)).toEqual({ scale: 1, x: 0, y: 0 })
-    expect(centerOn(frame, 1, 1, 20)).toEqual({ scale: 1, x: -405, y: -728 })
+    // colonne 1 à droite : le coin rang 48 / colonne 1 est en haut à droite
+    expect(centerOn(frame, 1, 48, 1)).toEqual({ scale: 1, x: -840, y: 0 })
+    expect(centerOn(frame, 1, 48, 40)).toEqual({ scale: 1, x: 0, y: 0 })
+    expect(centerOn(frame, 1, 1, 20)).toEqual({ scale: 1, x: -435, y: -728 })
   })
 
   it("centerOn borne l'échelle demandée", () => {
@@ -211,17 +214,26 @@ describe('suivi du rang et de la colonne', () => {
     expect(ensureRowVisible(frame, { scale: 1, x: 0, y: 0 }, 12, 'center').y).toBe(-689)
   })
 
-  it('suit la colonne vers la droite', () => {
-    expect(ensureColVisible(frame, { scale: 1, x: 0, y: 0 }, 20).x).toBe(-285)
+  it("suit la colonne vers la droite de l'écran (numéros décroissants)", () => {
+    expect(ensureColVisible(frame, { scale: 1, x: 0, y: 0 }, 21).x).toBe(-285)
   })
 
-  it('suit la colonne vers la gauche', () => {
-    expect(ensureColVisible(frame, { scale: 1, x: -285, y: 0 }, 1).x).toBe(0)
+  it("suit la colonne vers la gauche de l'écran (numéros croissants)", () => {
+    expect(ensureColVisible(frame, { scale: 1, x: -285, y: 0 }, 40).x).toBe(0)
   })
 
   it('ne bouge pas quand la colonne est visible', () => {
     const view: View = { scale: 1, x: -285, y: 0 }
-    expect(ensureColVisible(frame, view, 20)).toBe(view)
+    expect(ensureColVisible(frame, view, 21)).toBe(view)
+  })
+})
+
+describe('colonne 1 à droite', () => {
+  it('colLeft place la colonne 1 à droite et la dernière à gauche', () => {
+    const { geometry } = frame
+    expect(colLeft(geometry, 1)).toBe(1170)
+    expect(colLeft(geometry, 40)).toBe(0)
+    expect(colLeft(geometry, 20)).toBe(600)
   })
 })
 
@@ -229,9 +241,11 @@ describe('repérage', () => {
   const view: View = { scale: 1, x: -100, y: -200 }
 
   it('trouve la case sous un point (rang 1 en bas)', () => {
-    // contenu : x = 50 + 100 = 150 → colonne 6 ; y = 20 + 200 = 220 → ligne 8 → rang 48 - 8 = 40
-    expect(cellAt(frame, view, { x: 50, y: 20 })).toEqual({ row: 40, stitch: 6 })
-    expect(cellAt(frame, { scale: 1, x: 0, y: 0 }, { x: 5, y: 1243 })).toEqual({ row: 1, stitch: 1 })
+    // contenu : x = 50 + 100 = 150 → 6e case depuis la gauche = colonne 35 (la 1 est à droite) ;
+    // y = 20 + 200 = 220 → ligne 8 → rang 48 - 8 = 40
+    expect(cellAt(frame, view, { x: 50, y: 20 })).toEqual({ row: 40, stitch: 35 })
+    expect(cellAt(frame, { scale: 1, x: 0, y: 0 }, { x: 5, y: 1243 })).toEqual({ row: 1, stitch: 40 })
+    expect(cellAt(frame, { scale: 1, x: 0, y: 0 }, { x: 1195, y: 1243 })).toEqual({ row: 1, stitch: 1 })
   })
 
   it("renvoie null hors de l'image", () => {
@@ -242,9 +256,9 @@ describe('repérage', () => {
   })
 
   it('columnAt borne la colonne à la grille', () => {
-    expect(columnAt(frame, view, 50)).toBe(6)
-    expect(columnAt(frame, view, -9999)).toBe(1)
-    expect(columnAt(frame, view, 99999)).toBe(40)
+    expect(columnAt(frame, view, 50)).toBe(35)
+    expect(columnAt(frame, view, -9999)).toBe(40)
+    expect(columnAt(frame, view, 99999)).toBe(1)
   })
 
   it('espace les numéros quand les cases sont petites', () => {

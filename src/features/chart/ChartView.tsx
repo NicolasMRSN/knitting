@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   beginPinch,
   colLabelStep,
+  colLeft,
   columnAt,
   isFit,
   isLowDetail,
@@ -203,7 +204,8 @@ export function ChartView({
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) selectColumnAt(event)
   }
   const handleStripKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+    // Colonne 1 à droite : aller vers la gauche, c'est monter dans les numéros.
+    const delta = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0
     if (delta === 0) return
     event.preventDefault()
     onSelectColumn(Math.max(1, Math.min(chart.cols, stitch + delta)))
@@ -218,7 +220,7 @@ export function ChartView({
   const rowStep = rowLabelStep(CELL_HEIGHT * scale)
   const colLabels = []
   for (let c = 1; c <= chart.cols; c++) {
-    const x = view.x + (c - 0.5) * CELL_WIDTH * scale
+    const x = view.x + (colLeft(geometry, c) + CELL_WIDTH / 2) * scale
     const visible = x > -LABEL_MARGIN_PX && x < viewportSize.width + LABEL_MARGIN_PX
     if (visible && (c % colStep === 0 || c === stitch || (c === 1 && colStep <= 2))) colLabels.push({ c, x })
   }
@@ -230,7 +232,7 @@ export function ChartView({
   }
   const gripX = Math.max(
     GRIP_RADIUS_PX,
-    Math.min(viewportSize.width - GRIP_RADIUS_PX, view.x + (stitch - 0.5) * CELL_WIDTH * scale),
+    Math.min(viewportSize.width - GRIP_RADIUS_PX, view.x + (colLeft(geometry, stitch) + CELL_WIDTH / 2) * scale),
   )
 
   const contentStyle = {

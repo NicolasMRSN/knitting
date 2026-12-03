@@ -13,3 +13,4 @@ Format : [Nygard](https://cognitect.com/blog/2011/11/15/documenting-architecture
 | [0007](0007-reconnaissance-et-fusion-de-grilles.md) | Reconnaissance et fusion de grilles côté client | proposed | 2026-12-03 |
 | [0008](0008-maquettes-avant-developpement.md) | Maquettes HTML interactives avant chaque fonctionnalité UI | proposed | 2026-12-03 |
 | [0009](0009-marqueurs-magiques.md) | Marqueurs magiques : colorer et compter les mailles identiques | proposed | 2026-12-03 |
+| [0010](0010-pwa-hors-ligne-et-mises-a-jour.md) | PWA hors ligne, mises à jour sur demande | accepted | 2026-12-03 |

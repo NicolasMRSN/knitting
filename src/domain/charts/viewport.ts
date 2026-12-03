@@ -3,7 +3,8 @@
  *
  * Un seul `View` (échelle uniforme + déplacement) décrit tout : aucun état caché, aucune horloge,
  * aucun DOM. Les animations et les gestes vivent dans la couche UI ; elle appelle ces fonctions.
- * Repère : x/y sont des pixels écran, le rang 1 est en bas de l'image, la colonne 1 à gauche.
+ * Repère : x/y sont des pixels écran, le rang 1 est en bas de l'image, la colonne 1 à droite
+ * (le tricot se lit de droite à gauche : la colonne 1 est la première maille tricotée).
  */
 
 export interface ChartGeometry {
@@ -126,13 +127,18 @@ export function fitView(frame: Frame): View {
   }
 }
 
+/** Bord gauche de la colonne, en unités d'image : la colonne 1 est à droite, la dernière à gauche. */
+export function colLeft(geometry: Pick<ChartGeometry, 'cols' | 'cellWidth'>, stitch: number): number {
+  return (geometry.cols - stitch) * geometry.cellWidth
+}
+
 /** Centre le rang et la colonne en cours à l'échelle demandée (bornée). */
 export function centerOn(frame: Frame, scale: number, row: number, stitch: number): View {
   const { geometry, viewport } = frame
   const next = clampScale(frame, scale)
   return clampView(frame, {
     scale: next,
-    x: viewport.width / 2 - (stitch - 0.5) * geometry.cellWidth * next,
+    x: viewport.width / 2 - (colLeft(geometry, stitch) + geometry.cellWidth / 2) * next,
     y: viewport.height / 2 - (geometry.rows - row + 0.5) * geometry.cellHeight * next,
   })
 }
@@ -217,7 +223,7 @@ export function ensureRowVisible(
 export function ensureColVisible(frame: Frame, view: View, stitch: number): View {
   const { geometry, viewport } = frame
   const w = geometry.cellWidth * view.scale
-  const left = view.x + (stitch - 1) * w
+  const left = view.x + colLeft(geometry, stitch) * view.scale
   const margin = w * COL_MARGIN_CELLS
   let nextX = view.x
   if (left - margin < 0) nextX = view.x + (margin - left)
@@ -228,7 +234,7 @@ export function ensureColVisible(frame: Frame, view: View, stitch: number): View
 /** Colonne sous une abscisse du conteneur, bornée à la grille (poignée glissable). */
 export function columnAt(frame: Frame, view: View, x: number): number {
   const { cols, cellWidth } = frame.geometry
-  const column = Math.floor((x - view.x) / (cellWidth * view.scale)) + 1
+  const column = cols - Math.floor((x - view.x) / (cellWidth * view.scale))
   return Math.max(1, Math.min(cols, column))
 }
 
@@ -241,7 +247,7 @@ export function cellAt(frame: Frame, view: View, point: Point): CellRef | null {
   if (x < 0 || y < 0 || x >= content.width || y >= content.height) return null
   return {
     row: geometry.rows - Math.floor(y / geometry.cellHeight),
-    stitch: Math.floor(x / geometry.cellWidth) + 1,
+    stitch: geometry.cols - Math.floor(x / geometry.cellWidth),
   }
 }
 

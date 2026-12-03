@@ -75,4 +75,54 @@ describe('<Tracker />', () => {
     expect(screen.getByRole('button', { name: 'Exporter une sauvegarde' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Importer une sauvegarde' })).toBeInTheDocument()
   })
+  describe('compteurs', () => {
+    it('crée un compteur manuel, le fait monter et enregistre sa valeur', async () => {
+      const { user, repository } = await setup()
+      expect(screen.getByText(/Aucun compteur/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Torsades')
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Ajouter 1 à Torsades' }))
+      await user.click(screen.getByRole('button', { name: 'Ajouter 1 à Torsades' }))
+      expect(screen.getByRole('button', { name: /^Torsades : 2\./ })).toBeInTheDocument()
+      await waitFor(async () => expect((await repository.list())[0]?.tracker.counters[0]).toMatchObject({ name: 'Torsades', value: 2 }))
+    })
+
+    it('rappelle une règle sur le bon rang et se tait une fois acquittée', async () => {
+      const { user } = await setup()
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Diminuer')
+      await user.click(screen.getByRole('radio', { name: /Tous les N rangs/ }))
+      const every = screen.getByRole('spinbutton', { name: /Tous les \(rangs\)/ })
+      await user.clear(every)
+      await user.type(every, '2')
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ })) // rang 2 : 1 rang écoulé
+      expect(screen.queryByText(/1 sur 10/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ })) // rang 3 : 2 rangs écoulés
+      expect(screen.getByText('1 sur 10 — rang 3')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: "C'est fait" }))
+      expect(screen.queryByText('1 sur 10 — rang 3')).not.toBeInTheDocument()
+    })
+
+    it('renomme et supprime un compteur depuis sa fiche', async () => {
+      const { user, repository } = await setup()
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+      await user.click(screen.getByRole('button', { name: /^Compteur : 0\./ }))
+      const name = screen.getByRole('textbox', { name: 'Nom' })
+      await user.clear(name)
+      await user.type(name, 'Côtes')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      expect(screen.getByRole('button', { name: /^Côtes : 0\./ })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Côtes : 0\./ }))
+      await user.click(screen.getByRole('button', { name: /Supprimer/ }))
+      await user.click(screen.getByRole('button', { name: /Confirmer la suppression/ }))
+      expect(screen.getByText(/Aucun compteur/)).toBeInTheDocument()
+      await waitFor(async () => expect((await repository.list())[0]?.tracker.counters).toEqual([]))
+    })
+  })
 })

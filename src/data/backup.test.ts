@@ -43,6 +43,14 @@ describe('serializeBackup / parseBackup', () => {
     expect(parseBackup(serializeBackup([], 1))).toEqual({ ok: true, projects: [] })
   })
 
+  it('accepte un compteur créé avant le premier rang (startRow = 0)', () => {
+    const early: Project = {
+      ...base,
+      tracker: { ...base.tracker, counters: [{ id: 'c0', name: 'Dès le début', kind: 'manual', startRow: 0, value: 0 }] },
+    }
+    expect(parseBackup(serializeBackup([early], 1))).toEqual({ ok: true, projects: [early] })
+  })
+
   it('ignore les champs inconnus au lieu de les recopier', () => {
     const text = envelope({ projects: [{ ...full, secret: 'x' }] })
     const result = parseBackup(text)

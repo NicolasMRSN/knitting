@@ -55,3 +55,15 @@ describe('proposeGrid', () => {
     await expect(proposeGrid(handle, 1)).rejects.toThrow('rendu')
   })
 })
+
+describe('proposeGrid — détection injectée', () => {
+  it('confie l’image en niveaux de gris à la détection qu’on lui donne', async () => {
+    const detect = vi.fn(async () => ({ box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }, columns: 3, rows: 2 }))
+    const found = await proposeGrid(pageWith(gridPixels()), 1, detect)
+    expect(found).toMatchObject({ columns: 3, rows: 2 })
+    const image = (detect.mock.calls[0] as unknown as [{ width: number; height: number; gray: ArrayLike<number> }])[0]
+    expect(image.width).toBe(WIDTH)
+    expect(image.height).toBe(HEIGHT)
+    expect(image.gray).toHaveLength(WIDTH * HEIGHT)
+  })
+})

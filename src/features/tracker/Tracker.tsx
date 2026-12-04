@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { editWrittenProject, locateSection, setPageGrid, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, setPageGrid, setReading, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -62,13 +62,35 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // Incrémenté après l'importation d'une sauvegarde qui a ajouté des PDF ou des captures : on les relit.
   const [attachmentsRevision, setAttachmentsRevision] = useState(0)
   // PDF du patron : la page regardée est retenue par PDF (tricot mystère : on passe de l'un à l'autre).
-  const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine, revision: attachmentsRevision })
+  const reading = project?.reading
+  const pdf = usePatternPdf({
+    projectId: project?.id,
+    repository: documentRepository,
+    engine: pdfEngine,
+    revision: attachmentsRevision,
+    preferredId: reading?.documentId,
+  })
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
   const [notesSize, setNotesSize] = useState<NotesSize>('small')
   // Captures de zone du PDF affiché ; la capture regardée remplace la page dans les notes (état d'écran).
   const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
   const ink = useStrokes({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
-  const [activeClipId, setActiveClipId] = useState<string | null>(null)
+  // Le choix de l'utilisatrice, rattaché au projet ; tant qu'elle n'a rien choisi, on reprend la capture de la dernière fois.
+  const [clipChoice, setClipChoice] = useState<{ readonly projectId: string; readonly clipId: string | null } | null>(null)
+  const selectedPdfId = pdf.selected?.id
+  const resumedClipId = reading && reading.documentId === selectedPdfId ? (reading.clipId ?? null) : null
+  const activeClipId = clipChoice && clipChoice.projectId === project?.id ? clipChoice.clipId : resumedClipId
+  const setActiveClipId = (clipId: string | null) => {
+    if (project) setClipChoice({ projectId: project.id, clipId })
+  }
+  const resumedPage = reading && reading.documentId === selectedPdfId ? reading.page : 1
+  const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? resumedPage, pdf.handle.pageCount) : 1
+  // On retient où l'on en est (PDF, page, capture) dès que le PDF du projet est ouvert.
+  const rememberable = project !== null && pdf.selected?.projectId === project.id && pdf.handle !== null
+  useEffect(() => {
+    if (!rememberable || selectedPdfId === undefined) return
+    change((current, at) => setReading(current, { documentId: selectedPdfId, page: pdfPage, ...(activeClipId ? { clipId: activeClipId } : {}) }, at))
+  }, [rememberable, selectedPdfId, pdfPage, activeClipId, change])
 
   if (!project) {
     return (
@@ -94,7 +116,6 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
-  const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? 1, pdf.handle.pageCount) : 1
   const goToPage = (page: number) => {
     if (pdf.selected) setPages({ ...pages, [pdf.selected.id]: page })
     setActiveClipId(null)

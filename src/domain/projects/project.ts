@@ -10,6 +10,13 @@ import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
 
+/** Le PDF regardé, sa page et, le cas échéant, la capture de zone affichée à la place de la page. */
+export interface Reading {
+  readonly documentId: string
+  readonly page: number
+  readonly clipId?: string
+}
+
 export interface Project {
   readonly id: string
   readonly name: string
@@ -24,6 +31,8 @@ export interface Project {
   readonly sections?: readonly Section[]
   /** Grille d'un diagramme repérée sur une page du PDF (patron écrit) : le suivi y surligne le rang et la colonne. */
   readonly pageGrid?: PageGrid
+  /** Où l'on en est dans les PDF : retrouvé à la réouverture du projet. */
+  readonly reading?: Reading
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -146,6 +155,24 @@ export function setPageGrid(project: Project, grid: PageGrid | null, now: number
     ...rest,
     ...(grid ? { pageGrid: grid } : {}),
     tracker: { ...project.tracker, totalStitches, stitch: Math.min(project.tracker.stitch, totalStitches) },
+    updatedAt: Math.max(project.updatedAt, now),
+  }
+}
+
+/**
+ * Retient (ou oublie, avec `null`) le PDF, la page et la capture regardés. Rien n'est vérifié contre les
+ * PDF du projet : une lecture dont le PDF a disparu est simplement ignorée à la réouverture.
+ */
+export function setReading(project: Project, reading: Reading | null, now: number): Project {
+  if (reading && (reading.documentId === '' || !Number.isInteger(reading.page) || reading.page < 1 || reading.clipId === '')) {
+    throw new RangeError('Une lecture a besoin d’un PDF, d’une page entière à partir de 1 et d’une capture non vide')
+  }
+  if (JSON.stringify(project.reading ?? null) === JSON.stringify(reading)) return project
+  const { reading: removed, ...rest } = project
+  void removed
+  return {
+    ...rest,
+    ...(reading ? { reading } : {}),
     updatedAt: Math.max(project.updatedAt, now),
   }
 }

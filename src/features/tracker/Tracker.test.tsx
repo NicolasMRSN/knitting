@@ -157,12 +157,60 @@ describe('<Tracker />', () => {
       expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
       const notes = screen.getByRole('group', { name: 'Notes' })
       expect(within(notes).getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
+      await waitFor(async () => expect((await repository.list())[0]?.reading?.clipId).toBeDefined())
+      first.unmount()
+
+      // La capture regardée est retrouvée telle quelle : on reprend où l'on en était.
+      renderTracker(repository, documents)
+      expect(await screen.findByRole('img', { name: 'Note : Torsades' }, { timeout: SLOW_RENDER })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('retrouve la page regardée à la réouverture', async () => {
+      const repository = new MemoryProjectRepository()
+      const documents = new MemoryDocumentRepository()
+      const first = renderTracker(repository, documents)
+      await screen.findByRole('heading', { name: /Rang/ })
+      const user = userEvent.setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 4))
+      await user.click(await screen.findByRole('button', { name: 'Page 3' }))
+      await screen.findByRole('img', { name: 'Page 3 sur 4 de chale' })
+      await waitFor(async () => expect((await repository.list())[0]?.reading).toMatchObject({ page: 3 }))
       first.unmount()
 
       renderTracker(repository, documents)
-      expect(await screen.findByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'false')
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Torsades' }))
-      expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
+      expect(await screen.findByRole('img', { name: 'Page 3 sur 4 de chale' }, { timeout: SLOW_RENDER })).toBeInTheDocument()
+    })
+
+    it('retrouve le PDF regardé plutôt que le dernier ajouté (tricot mystère)', async () => {
+      const repository = new MemoryProjectRepository()
+      const documents = new MemoryDocumentRepository()
+      const first = renderTracker(repository, documents)
+      await screen.findByRole('heading', { name: /Rang/ })
+      const user = userEvent.setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine1.pdf', 3))
+      await screen.findByRole('img', { name: /de semaine1/ })
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
+      await screen.findByRole('img', { name: /de semaine2/ })
+      await user.click(screen.getByRole('button', { name: 'semaine1' }))
+      await screen.findByRole('img', { name: /de semaine1/ })
+      await waitFor(async () => expect((await repository.list())[0]?.reading).toMatchObject({ page: 1 }))
+      first.unmount()
+
+      renderTracker(repository, documents)
+      expect(await screen.findByRole('img', { name: 'Page 1 sur 3 de semaine1' }, { timeout: SLOW_RENDER })).toBeInTheDocument()
+    })
+
+    it('ignore une lecture dont le PDF a disparu, sans la réécrire', async () => {
+      const repository = new MemoryProjectRepository()
+      const documents = new MemoryDocumentRepository()
+      const other = { ...createProject({ id: 'autre', name: 'Autre', totalRows: 10, totalStitches: 10, now: 1 }), reading: { documentId: 'absent', page: 9 } }
+      await repository.save(other)
+      renderTracker(repository, documents)
+      await screen.findByRole('heading', { name: /Rang/ })
+      // Un PDF disparu : la lecture est ignorée, le suivi ne plante pas et n'invente rien.
+      expect(screen.getByText(/Ajoutez le PDF de votre patron/)).toBeInTheDocument()
+      expect((await repository.list())[0]?.reading).toEqual({ documentId: 'absent', page: 9 })
     })
 
     it('revient à la page en touchant le bandeau des pages', async () => {

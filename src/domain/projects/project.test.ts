@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createPageGrid } from '../pagegrid'
-import { createProject, createWrittenProject, editWrittenProject, mergeProjects, setPageGrid, showsChart, touchProject, updateProject, type Project } from './project'
+import { createProject, createWrittenProject, editWrittenProject, mergeProjects, setPageGrid, setReading, showsChart, touchProject, updateProject, type Project } from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -265,6 +265,40 @@ describe('setPageGrid (grille repérée sur le PDF)', () => {
 
   it('refuse un projet avec grille : il a déjà la sienne', () => {
     expect(() => setPageGrid(make(), grid, 2000)).toThrow(RangeError)
+  })
+})
+
+describe('setReading (où l’on en est dans les PDF)', () => {
+  it('retient le PDF, la page et la capture regardés, et date le changement', () => {
+    const project = setReading(make(), { documentId: 'd1', page: 4, clipId: 'c1' }, 5000)
+    expect(project.reading).toEqual({ documentId: 'd1', page: 4, clipId: 'c1' })
+    expect(project.updatedAt).toBe(5000)
+  })
+
+  it('n’écrit pas de capture quand on regarde la page entière', () => {
+    const project = setReading(make(), { documentId: 'd1', page: 2 }, 5000)
+    expect(project.reading).toEqual({ documentId: 'd1', page: 2 })
+    expect(project.reading).not.toHaveProperty('clipId')
+  })
+
+  it('rend le même projet quand rien ne change', () => {
+    const project = setReading(make(), { documentId: 'd1', page: 2 }, 5000)
+    expect(setReading(project, { documentId: 'd1', page: 2 }, 6000)).toBe(project)
+    expect(setReading(make(), null, 6000)).toStrictEqual(make())
+  })
+
+  it('oublie la lecture avec null, sans reculer la date', () => {
+    const project = { ...setReading(make(), { documentId: 'd1', page: 2 }, 5000), updatedAt: 9000 }
+    const forgotten = setReading(project, null, 6000)
+    expect(forgotten).not.toHaveProperty('reading')
+    expect(forgotten.updatedAt).toBe(9000)
+  })
+
+  it('refuse une page ou un PDF invalide', () => {
+    expect(() => setReading(make(), { documentId: '', page: 1 }, 1)).toThrow(RangeError)
+    expect(() => setReading(make(), { documentId: 'd1', page: 0 }, 1)).toThrow(RangeError)
+    expect(() => setReading(make(), { documentId: 'd1', page: 1.5 }, 1)).toThrow(RangeError)
+    expect(() => setReading(make(), { documentId: 'd1', page: 1, clipId: '' }, 1)).toThrow(RangeError)
   })
 })
 

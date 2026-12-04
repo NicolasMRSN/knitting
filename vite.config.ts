@@ -40,14 +40,17 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test-setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', 'server/**/*.ts'],
       // Hors couverture : points d'entrée et adaptateurs sans logique (pdf.js, service worker),
       // vérifiés dans un vrai navigateur ; le faux moteur de test n'est pas du code livré.
       exclude: [
         'src/**/*.test.{ts,tsx}',
+        'server/**/*.test.ts',
+        'server/worker.ts',
+        'src/workers/detectGrid.worker.ts',
         'src/main.tsx',
         'src/test-setup.ts',
         'src/pwa/useServiceWorker.ts',

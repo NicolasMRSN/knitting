@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette — Ravelry et Dropbox</title>
+<style>
+  :root { --bg:#faf6f0; --surface:#fff; --ink:#26222b; --muted:#645d6e; --line:#e3dcd2; --primary:#2f5d62; --accent:#d9663f; --danger:#a3281a; font-family: system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color:var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#ece6dc; padding:20px; }
+  h1.page { font-size:1rem; margin:0 0 4px; }
+  p.lead { margin:0 0 16px; font-size:.85rem; color:#4a4453; max-width:820px; }
+  .row { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; margin-bottom:28px; }
+  .col { display:grid; gap:6px; }
+  .col > b { font-size:.8rem; }
+  .phone { width:360px; height:700px; background:var(--bg); border-radius:22px; border:2px solid #cbbfae; padding:12px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  h1 { font-size:1.3rem; margin:0; }
+  h2 { font-size:1rem; margin:0; }
+  small { color:var(--muted); font-size:.8rem; }
+  button, .btn { min-height:44px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:var(--surface); font:inherit; font-weight:700; color:var(--ink); }
+  button[disabled] { opacity:.5; }
+  .primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .danger { color:var(--danger); border-color:#e7b4a5; }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px 12px; display:grid; gap:6px; }
+  .tag { font-size:.7rem; font-weight:700; padding:2px 8px; border-radius:20px; background:#e5eeee; color:var(--primary); white-space:nowrap; }
+  .tag.paid { background:#f6e6dc; color:#8a3f1f; }
+  label { font-size:.8rem; font-weight:700; color:#4a4453; display:grid; gap:4px; }
+  input { min-height:44px; padding:0 12px; border-radius:10px; border:1px solid #b9b0a4; font:inherit; background:#fff; width:100%; }
+  .searchbar { display:grid; grid-template-columns:1fr 56px; gap:6px; }
+  .hit { display:grid; grid-template-columns:56px 1fr auto; gap:10px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:8px; min-height:72px; }
+  .photo { width:56px; height:56px; border-radius:10px; background:linear-gradient(135deg,#d9c9b3,#a9b8b4); display:grid; place-items:center; font-size:1.3rem; }
+  .photo.big { width:100%; height:150px; font-size:2.4rem; border-radius:14px; }
+  .hit b { font-size:.92rem; line-height:1.2; display:block; }
+  .pager { display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; text-align:center; }
+  .banner { border-radius:12px; padding:10px 12px; font-size:.82rem; line-height:1.35; }
+  .banner.info { background:#e5eeee; color:#244a4e; }
+  .banner.warn { background:#fff1cc; color:#5c4300; }
+  .banner.err { background:#fbe3dd; color:#7a1f12; }
+  .facts { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-size:.85rem; margin:0; }
+  .facts dt { color:var(--muted); } .facts dd { margin:0; font-weight:600; }
+  .file { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:6px 6px 6px 12px; min-height:56px; }
+  .file b { font-size:.85rem; word-break:break-all; }
+  .sp { margin-top:auto; }
+  .note { font-size:.78rem; color:#4a4453; max-width:360px; }
+  .section-title { font-size:.9rem; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<h1 class="page">Maquette — chercher un patron sur Ravelry, sauvegarder dans Dropbox</h1>
+<p class="lead">Deux nouveautés, six écrans. Rien ne touche à l'écran de suivi : tout se passe depuis « Mes projets », en dehors du tricot. Les deux ont besoin du réseau et se désactivent proprement hors ligne ; la sauvegarde JSON locale reste toujours disponible. Les patrons et noms ci-dessous sont des exemples.</p>
+
+<h2 class="section-title">A · Ravelry : trouver un patron</h2>
+<div class="row">
+
+  <div class="col">
+    <b>1 · Mes projets, avec le nouveau point d'entrée</b>
+    <div class="phone">
+      <div class="head"><h1>Mes projets</h1><button aria-label="Fermer">✕</button></div>
+      <button class="primary">＋ Nouveau projet</button>
+      <button>🔎 Trouver un patron sur Ravelry</button>
+      <button>☁ Sauvegarde Dropbox</button>
+      <div class="card"><div class="head"><h2>Pull Skratstillet</h2><span class="tag">ouvert</span></div><small>Corps · rang 12 sur 100 — patron écrit</small></div>
+      <div class="card"><div class="head"><h2>Projet de démonstration</h2><span class="tag">grille</span></div><small>Rang 7 sur 48</small></div>
+      <p class="note sp">Hors ligne, « Trouver un patron » et « Sauvegarde Dropbox » restent visibles mais grisés, avec « Nécessite une connexion ».</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>2 · Résultats de recherche</b>
+    <div class="phone">
+      <div class="head"><h1>Ravelry</h1><button aria-label="Fermer">✕</button></div>
+      <div class="searchbar"><input value="pull jacquard" aria-label="Rechercher un patron"><button class="primary" aria-label="Rechercher">🔎</button></div>
+      <small>1 248 patrons · page 1 sur 25</small>
+      <div class="hit"><div class="photo">🧶</div><div><b>Skratstillet Pullover</b><small>Woolfolk</small></div><span class="tag paid">payant</span></div>
+      <div class="hit"><div class="photo">🧶</div><div><b>Fair Isle Yoke Sweater</b><small>Atelier Nord</small></div><span class="tag">gratuit</span></div>
+      <div class="hit"><div class="photo">🧶</div><div><b>Colorwork Raglan</b><small>—</small></div><span class="tag paid">payant</span></div>
+      <div class="pager"><button>‹ Précédent</button><small>1 / 25</small><button>Suivant ›</button></div>
+      <p class="note">Une ligne fait 72 px de haut : l'ensemble se touche à une main. « Gratuit » ou « payant » est écrit en toutes lettres, jamais seulement en couleur.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>3 · Fiche d'un patron</b>
+    <div class="phone">
+      <div class="head"><button aria-label="Retour">‹ Résultats</button><span class="tag paid">payant</span></div>
+      <div class="photo big">🧶</div>
+      <h1>Skratstillet Pullover</h1>
+      <small>par Woolfolk</small>
+      <dl class="facts">
+        <dt>Technique</dt><dd>Tricot</dd>
+        <dt>Laine</dt><dd>Fingering</dd>
+        <dt>Difficulté</dt><dd>4 sur 5</dd>
+        <dt>Échantillon</dt><dd>26 m. × 34 rgs = 10 cm</dd>
+        <dt>Aiguilles</dt><dd>2,5 mm · 3 mm</dd>
+      </dl>
+      <button class="primary">Créer un projet avec ce nom</button>
+      <button>Ouvrir sur Ravelry ↗</button>
+      <p class="note">Le patron lui-même (le PDF) se télécharge sur Ravelry : l'application ne le récupère pas. Le nouveau projet reçoit le nom du patron ; vous y ajoutez ensuite votre PDF. Source : Ravelry.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>4 · États d'erreur</b>
+    <div class="phone">
+      <div class="head"><h1>Ravelry</h1><button aria-label="Fermer">✕</button></div>
+      <div class="searchbar"><input value="pull jacquard" aria-label="Rechercher un patron"><button class="primary" aria-label="Rechercher">🔎</button></div>
+      <div class="banner err" role="alert"><b>Pas de connexion.</b> La recherche a besoin d'Internet. Vos projets et vos PDF restent utilisables.<br><button style="margin-top:8px">Réessayer</button></div>
+      <div class="banner warn" role="alert"><b>Trop de recherches.</b> Ravelry limite le nombre de requêtes : réessayez dans une minute.</div>
+      <div class="banner info">Aucun patron trouvé pour « pull jacquard bleu ». Essayez moins de mots.</div>
+      <div class="banner err" role="alert"><b>Ravelry ne répond pas.</b> Ce n'est pas lié à votre appareil. Réessayez plus tard.</div>
+      <p class="note">Quatre états montrés l'un sous l'autre ; à l'écran, un seul message s'affiche à la fois, à la place de la liste.</p>
+    </div>
+  </div>
+</div>
+
+<h2 class="section-title">B · Dropbox : sauvegarde et PDF</h2>
+<div class="row">
+
+  <div class="col">
+    <b>5 · Connexion, puis sauvegarde</b>
+    <div class="phone">
+      <div class="head"><h1>Dropbox</h1><button aria-label="Fermer">✕</button></div>
+      <div class="banner info">Dropbox ne sert qu'à <b>déposer vos sauvegardes</b> et à <b>choisir un PDF</b>. L'application n'a accès qu'à son propre dossier, pas au reste de votre Dropbox.</div>
+      <button class="primary">Se connecter à Dropbox</button>
+      <small>Un onglet Dropbox s'ouvre pour vous connecter, puis vous revenez ici. L'application ne voit jamais votre mot de passe.</small>
+      <hr style="width:100%;border:0;border-top:1px solid var(--line);margin:6px 0">
+      <small><b>Une fois connecté :</b></small>
+      <div class="card"><h2>Compte connecté</h2><small>Dernière sauvegarde : il y a 3 jours</small><button class="primary">Sauvegarder maintenant</button></div>
+      <div class="banner warn">Votre dernière sauvegarde date de 14 jours. <button style="margin-top:6px">Sauvegarder</button></div>
+      <p class="note">Le bandeau jaune n'apparaît qu'après 14 jours sans sauvegarde (Safari peut purger les données de l'application).</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>6 · Restaurer une sauvegarde</b>
+    <div class="phone">
+      <div class="head"><button aria-label="Retour">‹ Dropbox</button><h2>Mes sauvegardes</h2></div>
+      <small>Dans le dossier de l'application</small>
+      <div class="file"><div><b>knitting-sauvegarde-2026-12-04.json</b><br><small>4 déc. 2026 · 2,4 Mo</small></div><button>Restaurer</button></div>
+      <div class="file"><div><b>knitting-sauvegarde-2026-11-20.json</b><br><small>20 nov. 2026 · 1,9 Mo</small></div><button>Restaurer</button></div>
+      <div class="banner info"><b>Restaurer ne supprime rien</b> : les projets de la sauvegarde sont fusionnés avec les vôtres, le plus récent gagne (comme « Importer »).</div>
+      <hr style="width:100%;border:0;border-top:1px solid var(--line);margin:4px 0">
+      <h2>Choisir un PDF</h2>
+      <div class="file"><div><b>Woolfolk_Skratstillet.pdf</b><br><small>11 pages · 6,1 Mo</small></div><button>Ajouter au projet</button></div>
+      <div class="banner err" role="alert"><b>Connexion expirée.</b> Reconnectez-vous à Dropbox ; vos données locales ne sont pas touchées.<br><button style="margin-top:6px">Se reconnecter</button></div>
+      <button class="danger sp">Se déconnecter de Dropbox</button>
+    </div>
+  </div>
+</div>
+
+<p class="note" style="margin-top:6px;max-width:820px"><b>Choix à valider :</b> (1) les deux entrées vivent dans « Mes projets », jamais dans l'écran de suivi ; (2) Ravelry ne sert qu'à trouver un patron et à pré-remplir un nom, sans récupérer de PDF (la clé en lecture seule ne le permet pas) ; (3) Dropbox : sauvegarde manuelle à la demande, rappel visuel après 14 jours, pas de synchronisation automatique ni de fusion en tâche de fond ; (4) « Choisir un PDF » liste les PDF du dossier de l'application seulement.</p>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DocumentRepository } from '../../domain/documents'
 import { locateSection, showsChart, type Project, type ProjectRepository } from '../../domain/projects'
+import { useOnline } from '../../ui/useOnline'
 
 const LIST_FAILED = 'Impossible de lire les projets : le stockage de l’appareil est peut-être indisponible.'
 const REMOVE_FAILED = 'La suppression de ce projet n’a pas abouti : une partie de ses PDF a peut-être déjà été effacée. Réessayez.'
@@ -13,6 +14,10 @@ interface ProjectsScreenProps {
   readonly onOpen: (id: string) => void
   readonly onNew: () => void
   readonly onClose: () => void
+  /** Absent : Ravelry n'est pas configuré, on ne le propose pas. */
+  readonly onRavelry?: (() => void) | undefined
+  /** Absent : Dropbox n'est pas configuré, on ne le propose pas. */
+  readonly onDropbox?: (() => void) | undefined
 }
 
 /** Où l'on en est : « Corps · rang 12 sur 100 » pour un patron écrit, « Rang 7 sur 48 » sinon. */
@@ -25,7 +30,8 @@ function describeProgress(project: Project): string {
 }
 
 /** Les projets de l'appareil : en ouvrir un, en commencer un, en supprimer un (deux appuis). */
-export function ProjectsScreen({ repository, documentRepository, currentId, onOpen, onNew, onClose }: ProjectsScreenProps) {
+export function ProjectsScreen({ repository, documentRepository, currentId, onOpen, onNew, onClose, onRavelry, onDropbox }: ProjectsScreenProps) {
+  const online = useOnline()
   const [projects, setProjects] = useState<readonly Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [armedId, setArmedId] = useState<string | null>(null)
@@ -87,6 +93,17 @@ export function ProjectsScreen({ repository, documentRepository, currentId, onOp
       <button type="button" className="primary-button" aria-label="Nouveau projet" onClick={onNew}>
         <span aria-hidden="true">＋ Nouveau projet</span>
       </button>
+      {onRavelry && (
+        <button type="button" className="secondary-button" aria-label="Trouver un patron sur Ravelry" disabled={!online} onClick={onRavelry}>
+          <span aria-hidden="true">🔎 Trouver un patron sur Ravelry</span>
+        </button>
+      )}
+      {onDropbox && (
+        <button type="button" className="secondary-button" aria-label="Sauvegarde Dropbox" disabled={!online} onClick={onDropbox}>
+          <span aria-hidden="true">☁ Sauvegarde Dropbox</span>
+        </button>
+      )}
+      {(onRavelry || onDropbox) && !online && <small>Nécessite une connexion</small>}
       {error && (
         <p role="alert" className="save-error">
           {error}

@@ -14,7 +14,8 @@ gardées 5 minutes, `User-Agent` dédié. Les erreurs ne disent rien de la confi
 1. Créer les clés « Basic Auth / read only » sur <https://www.ravelry.com/pro/developer>.
 2. Les enregistrer comme secrets du Worker, jamais dans le dépôt :
    `wrangler secret put RAVELRY_USERNAME` puis `wrangler secret put RAVELRY_PASSWORD`.
-3. Publier `server/worker.ts`, et router `/api/ravelry/*` du domaine de la PWA vers ce Worker.
+3. Si la PWA est sur un autre domaine que le Worker, définir la variable `ALLOWED_ORIGIN` (une seule origine, par exemple `https://tricot.example`, jamais `*`) ; côté PWA, `VITE_RAVELRY_PROXY_URL` pointe vers le Worker. Sur le même domaine, rien à définir.
+4. Publier `server/worker.ts`, et router `/api/ravelry/*` du domaine de la PWA vers ce Worker (ou l'appeler directement sur son propre domaine).
 
 En local, copier `.env.example` vers `.env.local` (ignoré par git). Les tests (`npm test`) n'ont besoin
 d'aucun identifiant : ils utilisent un faux `fetch`.

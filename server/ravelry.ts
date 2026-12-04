@@ -9,6 +9,8 @@
 export interface RavelryEnv {
   readonly RAVELRY_USERNAME: string
   readonly RAVELRY_PASSWORD: string
+  /** L'origine de la PWA quand elle n'est pas sur le même domaine que le proxy (une seule, jamais « * »). */
+  readonly ALLOWED_ORIGIN?: string
 }
 
 export interface RavelryHandlerOptions {
@@ -133,7 +135,17 @@ export function createRavelryHandler({ env, fetch: upstreamFetch = (input, init)
     return ok(text)
   }
 
-  return async function handle(request: Request): Promise<Response> {
+  /** Autorise la lecture de la réponse par la PWA, si elle vient de l'origine configurée. */
+  function withCors(request: Request, response: Response): Response {
+    const allowed = env.ALLOWED_ORIGIN
+    if (!allowed || allowed === '*' || request.headers.get('origin') !== allowed) return response
+    const headers = new Headers(response.headers)
+    headers.set('access-control-allow-origin', allowed)
+    headers.append('vary', 'Origin')
+    return new Response(response.body, { status: response.status, headers })
+  }
+
+  async function route(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const isSearch = url.pathname === SEARCH_PATH
     const pattern = PATTERN_PATH.exec(url.pathname)
@@ -148,6 +160,10 @@ export function createRavelryHandler({ env, fetch: upstreamFetch = (input, init)
     if (!parameters) return failure(400, 'Recherche invalide.')
     const search = parameters.toString()
     return relay(`/patterns/search.json${search ? `?${search}` : ''}`)
+  }
+
+  return async function handle(request: Request): Promise<Response> {
+    return withCors(request, await route(request))
   }
 }
 

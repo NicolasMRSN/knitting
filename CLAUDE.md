@@ -59,6 +59,7 @@ Règle de dépendance : `ui` → `features` → `domain` ; `data` implémente de
 
 ```
 npm run dev            # serveur de dev Vite (le proxy Ravelry vit dans server/, voir server/README.md)
+                       # VITE_RAVELRY_PROXY_URL / VITE_DROPBOX_APP_KEY (publiques) activent Ravelry et Dropbox dans « Mes projets »
 npm test               # Vitest (unitaires + composants) ; npm run test:coverage pour la couverture
 npm run test:e2e       # Playwright sur le build (Chrome du poste) : suivi, patron écrit + PDF, hors ligne
 npm run lint && npm run typecheck && npm run build

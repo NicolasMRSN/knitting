@@ -40,3 +40,34 @@ export function checkRemoteName(name: string): string {
   }
   return name
 }
+
+const BACKUP_PREFIX = 'knitting-sauvegarde-'
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Au-delà, on rappelle de sauvegarder : Safari peut purger les données d'une PWA (ADR-0002). */
+export const BACKUP_REMINDER_DAYS = 14
+
+/** La sauvegarde du jour (UTC) : la refaire le même jour remplace la précédente. */
+export function backupFileName(now: number): string {
+  return `${BACKUP_PREFIX}${new Date(now).toISOString().slice(0, 10)}.json`
+}
+
+export const isBackupName = (name: string): boolean => name.startsWith(BACKUP_PREFIX) && name.endsWith('.json')
+
+export const isPdfName = (name: string): boolean => name.length > '.pdf'.length && name.toLowerCase().endsWith('.pdf')
+
+/** Les sauvegardes du dossier, la plus récente d'abord. */
+export function listBackups(files: readonly RemoteFile[]): readonly RemoteFile[] {
+  return files.filter((file) => isBackupName(file.name)).sort((a, b) => b.modifiedAt - a.modifiedAt)
+}
+
+/** Les PDF du dossier, par nom. */
+export function listPdfs(files: readonly RemoteFile[]): readonly RemoteFile[] {
+  return files.filter((file) => isPdfName(file.name)).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Jours entiers écoulés ; jamais négatif si l'horloge de l'appareil a reculé. */
+export const daysSinceBackup = (lastBackupAt: number, now: number): number => Math.max(0, Math.floor((now - lastBackupAt) / DAY_MS))
+
+/** `null` : aucune sauvegarde faite sur cet appareil. */
+export const needsBackupReminder = (lastBackupAt: number | null, now: number): boolean =>
+  lastBackupAt === null || daysSinceBackup(lastBackupAt, now) >= BACKUP_REMINDER_DAYS

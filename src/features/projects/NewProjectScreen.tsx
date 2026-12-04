@@ -10,6 +10,8 @@ export interface NewProjectInput {
 }
 
 interface NewProjectScreenProps {
+  /** Nom proposé au départ (le patron choisi sur Ravelry) ; on peut le changer. */
+  readonly initialName?: string
   /** Crée le projet ; renvoie le message d'erreur à montrer s'il n'a pas pu l'être, `null` sinon. */
   readonly onCreate: (input: NewProjectInput) => Promise<string | null>
   readonly onClose: () => void
@@ -19,8 +21,8 @@ interface NewProjectScreenProps {
  * Nouveau projet à partir d'un patron écrit (sans grille) : un nom, le PDF, et les sections du patron
  * avec leur nombre de rangs. Un seul rang est suivi sur le total ; les sections disent où l'on en est.
  */
-export function NewProjectScreen({ onCreate, onClose }: NewProjectScreenProps) {
-  const [name, setName] = useState('')
+export function NewProjectScreen({ initialName = '', onCreate, onClose }: NewProjectScreenProps) {
+  const [name, setName] = useState(initialName)
   const [file, setFile] = useState<File | null>(null)
   const [drafts, setDrafts] = useState<readonly SectionDraft[]>(() => [blankDraft()])
   const headingRef = useRef<HTMLHeadingElement>(null)

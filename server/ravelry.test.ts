@@ -175,3 +175,35 @@ describe('proxy Ravelry — cache et débit', () => {
     expect(upstream).toHaveBeenCalledTimes(5)
   })
 })
+
+describe('proxy Ravelry — CORS (PWA servie depuis un autre domaine)', () => {
+  const PWA = 'https://tricot.example'
+
+  it("répond à l'origine autorisée, et à elle seule", async () => {
+    const { get } = setup({ env: { ALLOWED_ORIGIN: PWA } })
+    const allowed = await get('/api/ravelry/patterns/1', { origin: PWA })
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(PWA)
+    expect(allowed.headers.get('vary')).toMatch(/origin/i)
+    const other = await get('/api/ravelry/patterns/2', { origin: 'https://autre.example' })
+    expect(other.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('met aussi les en-têtes sur les erreurs, pour que la PWA puisse les lire', async () => {
+    const { get } = setup({ env: { ALLOWED_ORIGIN: PWA } })
+    const refused = await get('/api/ravelry/patterns/abc', { origin: PWA })
+    expect(refused.status).toBe(404)
+    expect(refused.headers.get('access-control-allow-origin')).toBe(PWA)
+  })
+
+  it("n'ajoute rien quand aucune origine n'est configurée (même domaine)", async () => {
+    const { get } = setup()
+    const response = await get('/api/ravelry/patterns/1', { origin: PWA })
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('ne laisse jamais « * » : une origine configurée avec un joker est ignorée', async () => {
+    const { get } = setup({ env: { ALLOWED_ORIGIN: '*' } })
+    const response = await get('/api/ravelry/patterns/1', { origin: 'https://autre.example' })
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
+  })
+})

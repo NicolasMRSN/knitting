@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDocument } from '../domain/documents'
 import { createProject } from '../domain/projects'
 import { KnittingDb } from './db'
@@ -126,6 +126,64 @@ describe('base IndexedDB — documents', () => {
     await first.saveStroke(stroke)
     first.close()
     expect(await new DexieDocumentRepository(new KnittingDb(name)).listStrokes('d1')).toEqual([stroke])
+  })
+
+  // Idem pour v4 → v5 : les octets des PDF passent dans leur propre table, sans rien perdre ni changer.
+  describe('migration v4 → v5 (octets des PDF à part)', () => {
+    const project = createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 })
+    const first = createDocument({ id: 'd1', projectId: 'p1', fileName: 'a.pdf', pageCount: 2, now: 2 })
+    const second = createDocument({ id: 'd2', projectId: 'p1', fileName: 'b.pdf', pageCount: 5, now: 3 })
+    const clip = { id: 'c1', documentId: 'd1', name: 'Torsades', page: 1, region: { x: 0, y: 0, w: 0.5, h: 0.5 }, createdAt: 3 }
+
+    async function v4Database() {
+      const name = freshName()
+      const v4 = new Dexie(name)
+      v4.version(1).stores({ projects: 'id, updatedAt' })
+      v4.version(2).stores({ projects: 'id, updatedAt', documents: 'id, projectId' })
+      v4.version(3).stores({ projects: 'id, updatedAt', documents: 'id, projectId', clips: 'id, documentId' })
+      v4.version(4).stores({ projects: 'id, updatedAt', documents: 'id, projectId', clips: 'id, documentId', strokes: 'id, documentId' })
+      await v4.table('projects').put(project)
+      await v4.table('documents').put({ ...first, data: new Uint8Array([7, 8]).buffer })
+      await v4.table('documents').put({ ...second, data: new Uint8Array([9]).buffer })
+      await v4.table('clips').put(clip)
+      v4.close()
+      return name
+    }
+
+    it('garde les PDF, leurs octets et leurs captures ; la liste ne porte plus les octets', async () => {
+      const db = new KnittingDb(await v4Database())
+      const documents = new DexieDocumentRepository(db)
+      expect(await new DexieProjectRepository(db).get('p1')).toEqual(project)
+      expect(await documents.listByProject('p1')).toEqual([first, second])
+      expect([...new Uint8Array((await documents.data('d1')) as ArrayBuffer)]).toEqual([7, 8])
+      expect([...new Uint8Array((await documents.data('d2')) as ArrayBuffer)]).toEqual([9])
+      expect(await documents.listClips('d1')).toEqual([clip])
+      expect(await db.documents.toArray()).toEqual([first, second])
+      expect(await db.documentData.count()).toBe(2)
+    })
+
+    it('supprime un PDF avec ses octets, et rend les octets d’un PDF ajouté ensuite', async () => {
+      const db = new KnittingDb(await v4Database())
+      const documents = new DexieDocumentRepository(db)
+      await documents.remove('d1')
+      expect(await documents.data('d1')).toBeUndefined()
+      expect(await db.documentData.count()).toBe(1)
+      const added = createDocument({ id: 'd3', projectId: 'p1', fileName: 'c.pdf', pageCount: 1, now: 4 })
+      await documents.add(added, new Uint8Array([4, 2]).buffer)
+      expect([...new Uint8Array((await documents.data('d3')) as ArrayBuffer)]).toEqual([4, 2])
+      expect(await db.documents.get('d3')).toEqual(added)
+    })
+  })
+
+  it('n’écrit jamais un PDF sans ses octets, ni des octets sans PDF (écriture interrompue)', async () => {
+    const db = new KnittingDb(freshName())
+    const documents = new DexieDocumentRepository(db)
+    const document = createDocument({ id: 'd1', projectId: 'p1', fileName: 'a.pdf', pageCount: 1, now: 1 })
+    const failing = vi.spyOn(db.documentData, 'put').mockRejectedValueOnce(new Error('quota'))
+    await expect(documents.add(document, new ArrayBuffer(1))).rejects.toThrow('quota')
+    failing.mockRestore()
+    expect(await documents.listByProject('p1')).toEqual([])
+    expect(await db.documentData.count()).toBe(0)
   })
 
   it('crée un dépôt par défaut sur la base « knitting »', () => {

@@ -4,8 +4,11 @@ import type { Project } from '../domain/projects'
 
 export const DEFAULT_DB_NAME = 'knitting'
 
-/** Un PDF du patron : métadonnées + octets d'origine. */
-export type StoredDocument = PatternDocument & { readonly data: ArrayBuffer }
+/** Les octets d'origine d'un PDF, à part de ses métadonnées : lister les PDF d'un projet ne relit pas les fichiers. */
+export interface StoredDocumentData {
+  readonly id: string
+  readonly data: ArrayBuffer
+}
 
 /**
  * Base locale (ADR-0002). Chaque évolution du schéma ajoute une `version(n)` avec sa migration
@@ -13,7 +16,8 @@ export type StoredDocument = PatternDocument & { readonly data: ArrayBuffer }
  */
 export class KnittingDb extends Dexie {
   readonly projects!: EntityTable<Project, 'id'>
-  readonly documents!: EntityTable<StoredDocument, 'id'>
+  readonly documents!: EntityTable<PatternDocument, 'id'>
+  readonly documentData!: EntityTable<StoredDocumentData, 'id'>
   readonly clips!: EntityTable<Clip, 'id'>
   readonly strokes!: EntityTable<Stroke, 'id'>
 
@@ -31,5 +35,26 @@ export class KnittingDb extends Dexie {
       clips: 'id, documentId',
       strokes: 'id, documentId',
     })
+    // v5 : les octets des PDF quittent la table des documents pour la leur. Chaque PDF est déplacé tel quel,
+    // un à la fois (jamais tous en mémoire), dans la transaction de mise à jour : rien n'est perdu si elle échoue.
+    this.version(5)
+      .stores({
+        projects: 'id, updatedAt',
+        documents: 'id, projectId',
+        documentData: 'id',
+        clips: 'id, documentId',
+        strokes: 'id, documentId',
+      })
+      .upgrade(async (transaction) => {
+        const rows = transaction.table('documents')
+        const bytes = transaction.table('documentData')
+        for (const id of await rows.toCollection().primaryKeys()) {
+          const row = await rows.get(id)
+          if (!row) continue
+          const { data, ...document } = row as PatternDocument & { data?: ArrayBuffer }
+          if (data !== undefined) await bytes.put({ id, data })
+          await rows.put(document)
+        }
+      })
   }
 }

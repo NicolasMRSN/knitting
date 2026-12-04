@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createProject, mergeProjects, updateProject, type Project } from './project'
+import { createPageGrid } from '../pagegrid'
+import { createProject, createWrittenProject, editWrittenProject, mergeProjects, setPageGrid, showsChart, touchProject, updateProject, type Project } from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -105,5 +106,182 @@ describe('mergeProjects (ADR-0005 : dernier updatedAt gagnant)', () => {
     const local = [make()]
     mergeProjects(local, [make({ updatedAt: 9999 })])
     expect(local[0]?.updatedAt).toBe(1000)
+  })
+})
+
+describe('createWrittenProject (patron écrit, sans grille)', () => {
+  const sections = [
+    { id: 's1', name: 'Bas devant', rows: 20 },
+    { id: 's2', name: 'Corps', rows: 100 },
+  ]
+  const written = () => createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+
+  it('suit un seul rang sur la somme des sections, sans grille', () => {
+    const project = written()
+    expect(project.tracker).toMatchObject({ row: 1, totalRows: 120, counters: [] })
+    expect(project.sections).toEqual(sections)
+    expect(project.hasChart).toBe(false)
+    expect(showsChart(project)).toBe(false)
+  })
+
+  it('refuse un patron sans section (rien à suivre)', () => {
+    expect(() => createWrittenProject({ id: 'w1', name: 'Pull', sections: [], now: 0 })).toThrow(RangeError)
+  })
+
+  it('refuse un identifiant de section en double', () => {
+    const twice = [...sections, ...sections]
+    expect(() => createWrittenProject({ id: 'w1', name: 'Pull', sections: twice, now: 0 })).toThrow(RangeError)
+  })
+
+  it('applique les mêmes règles de nom et d’identifiant que createProject', () => {
+    expect(createWrittenProject({ id: 'w1', name: '  ', sections, now: 0 }).name).toBe('Mon projet')
+    expect(() => createWrittenProject({ id: '', name: 'x', sections, now: 0 })).toThrow(RangeError)
+  })
+})
+
+describe('createWrittenProject — taille maximale', () => {
+  it('refuse un total de rangs que la sauvegarde ne saurait relire', () => {
+    const half = (id: string) => ({ id, name: id, rows: 6000 })
+    expect(() => createWrittenProject({ id: 'p', name: 'Trop', sections: [half('a'), half('b')], now: 1 })).toThrow(RangeError)
+  })
+})
+
+describe('editWrittenProject (modifier un patron écrit)', () => {
+  const sections = [
+    { id: 's1', name: 'Bas devant', rows: 20 },
+    { id: 's2', name: 'Corps', rows: 100 },
+  ]
+  const written = (row = 1) => {
+    const base = createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+    return { ...base, tracker: { ...base.tracker, row, stitch: 1 } }
+  }
+
+  it('renomme le projet et les sections, et recalcule le total, sans bouger le rang', () => {
+    const edited = editWrittenProject(
+      written(30),
+      { name: ' Pull Skratstillet ', sections: [{ id: 's1', name: 'Bas', rows: 25 }, sections[1] as (typeof sections)[number]] },
+      5000,
+    )
+    expect(edited.name).toBe('Pull Skratstillet')
+    expect(edited.sections?.map((section) => section.name)).toEqual(['Bas', 'Corps'])
+    expect(edited.tracker).toMatchObject({ row: 30, totalRows: 125 })
+    expect(edited.updatedAt).toBe(5000)
+  })
+
+  it('garde les compteurs et le reste du projet', () => {
+    const base = written()
+    const counter = { id: 'c1', kind: 'manual' as const, name: 'Torsades', startRow: 1, value: 3 }
+    const project = { ...base, tracker: { ...base.tracker, counters: [counter] } }
+    const edited = editWrittenProject(project, { name: 'Pull', sections: [{ id: 's9', name: 'Tout', rows: 50 }] }, 2000)
+    expect(edited.tracker.counters).toEqual([counter])
+    expect(edited.id).toBe('w1')
+    expect(edited.hasChart).toBe(false)
+  })
+
+  it('ramène le rang sur le dernier quand on raccourcit le patron en dessous', () => {
+    const edited = editWrittenProject(written(110), { name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }] }, 2000)
+    expect(edited.tracker).toMatchObject({ row: 40, totalRows: 40 })
+  })
+
+  it('rend le même projet quand rien ne change, et ne recule jamais la date', () => {
+    const project = written()
+    expect(editWrittenProject(project, { name: 'Pull', sections }, 5000)).toBe(project)
+    const renamed = editWrittenProject({ ...project, updatedAt: 9000 }, { name: 'Autre', sections }, 5000)
+    expect(renamed.updatedAt).toBe(9000)
+  })
+
+  it('voit un changement qui ne touche qu’une section, ni le nom ni le total', () => {
+    const renamed = [{ id: 's1', name: 'Bas', rows: 20 }, sections[1] as (typeof sections)[number]]
+    const edited = editWrittenProject(written(), { name: 'Pull', sections: renamed }, 3000)
+    expect(edited.sections?.[0]?.name).toBe('Bas')
+    expect(edited.updatedAt).toBe(3000)
+  })
+
+  it('garde l’ancien nom quand le nouveau est vide', () => {
+    expect(editWrittenProject(written(), { name: '   ', sections }, 2000).name).toBe('Pull')
+  })
+
+  it('refuse un patron sans section, des identifiants en double ou un total trop grand', () => {
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [] }, 2000)).toThrow(RangeError)
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [...sections, ...sections] }, 2000)).toThrow(RangeError)
+    const half = (id: string) => ({ id, name: id, rows: 6000 })
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [half('a'), half('b')] }, 2000)).toThrow(RangeError)
+  })
+
+  it('accepte un patron écrit dont les sections n’ont pas été enregistrées', () => {
+    const bare = { ...createProject({ id: 'w2', name: 'Sans', totalRows: 120, totalStitches: 1, now: 1000 }), hasChart: false }
+    const edited = editWrittenProject(bare, { name: 'Sans', sections }, 2000)
+    expect(edited.sections).toEqual(sections)
+    expect(edited.tracker.totalRows).toBe(120)
+  })
+
+  it('refuse un projet avec grille : ses rangs viennent de la grille, pas de sections', () => {
+    expect(() => editWrittenProject(make(), { name: 'x', sections }, 2000)).toThrow(RangeError)
+  })
+})
+
+describe('setPageGrid (grille repérée sur le PDF)', () => {
+  const sections = [{ id: 's1', name: 'Tout', rows: 120 }]
+  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
+  const written = () => createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+
+  it('rattache la grille au projet et donne au suivi autant de colonnes qu’elle en a', () => {
+    const project = setPageGrid(written(), grid, 5000)
+    expect(project.pageGrid).toEqual(grid)
+    expect(project.tracker).toMatchObject({ totalStitches: 10, stitch: 1, row: 1 })
+    expect(project.updatedAt).toBe(5000)
+  })
+
+  it('ramène la colonne marquée quand la grille a moins de colonnes', () => {
+    const base = setPageGrid(written(), grid, 2000)
+    const marked = { ...base, tracker: { ...base.tracker, stitch: 9 } }
+    const narrower = createPageGrid({ ...grid, columns: 4 })
+    expect(setPageGrid(marked, narrower, 3000).tracker).toMatchObject({ totalStitches: 4, stitch: 4 })
+  })
+
+  it('retire la grille : une seule colonne, comme avant', () => {
+    const withGrid = setPageGrid(written(), grid, 2000)
+    const removed = setPageGrid(withGrid, null, 3000)
+    expect(removed).not.toHaveProperty('pageGrid')
+    expect(removed.tracker).toMatchObject({ totalStitches: 1, stitch: 1 })
+  })
+
+  it('rend le même projet quand rien ne change', () => {
+    const project = written()
+    expect(setPageGrid(project, null, 5000)).toBe(project)
+    const withGrid = setPageGrid(project, grid, 5000)
+    expect(setPageGrid(withGrid, { ...grid }, 6000)).toBe(withGrid)
+  })
+
+  it('garde le rang, les compteurs et les sections, et ne recule jamais la date', () => {
+    const base = written()
+    const counter = { id: 'c1', kind: 'manual' as const, name: 'Torsades', startRow: 1, value: 2 }
+    const project = { ...base, updatedAt: 9000, tracker: { ...base.tracker, row: 33, counters: [counter] } }
+    const edited = setPageGrid(project, grid, 5000)
+    expect(edited.tracker).toMatchObject({ row: 33, counters: [counter] })
+    expect(edited.sections).toEqual(sections)
+    expect(edited.updatedAt).toBe(9000)
+  })
+
+  it('refuse un projet avec grille : il a déjà la sienne', () => {
+    expect(() => setPageGrid(make(), grid, 2000)).toThrow(RangeError)
+  })
+})
+
+describe('showsChart', () => {
+  it('affiche la grille pour un projet créé avant les patrons écrits (champ absent)', () => {
+    expect(showsChart(make())).toBe(true)
+  })
+})
+
+describe('touchProject', () => {
+  it('marque le projet comme le dernier utilisé, sans toucher au reste', () => {
+    const project = make({ updatedAt: 1000 })
+    expect(touchProject(project, 5000)).toEqual({ ...project, updatedAt: 5000 })
+  })
+
+  it('ne recule jamais la date, et rend le même projet quand rien ne change', () => {
+    const project = make({ updatedAt: 9000 })
+    expect(touchProject(project, 5000)).toBe(project)
   })
 })

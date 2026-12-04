@@ -75,6 +75,59 @@ describe('base IndexedDB — documents', () => {
     expect(await new DexieDocumentRepository(new KnittingDb(name)).listClips('d1')).toEqual([clip])
   })
 
+  // Idem pour v3 → v4 : projets, PDF et captures sont intacts, et la table des gribouillis est prête.
+  it('ouvre une base v3 (projets + PDF + captures) en v4 sans rien perdre, avec une table de traits prête', async () => {
+    const name = freshName()
+    const project = createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 })
+    const document = createDocument({ id: 'd1', projectId: 'p1', fileName: 'a.pdf', pageCount: 2, now: 2 })
+    const clip = { id: 'c1', documentId: 'd1', name: 'Torsades', page: 1, region: { x: 0, y: 0, w: 0.5, h: 0.5 }, createdAt: 3 }
+    const v3 = new Dexie(name)
+    v3.version(1).stores({ projects: 'id, updatedAt' })
+    v3.version(2).stores({ projects: 'id, updatedAt', documents: 'id, projectId' })
+    v3.version(3).stores({ projects: 'id, updatedAt', documents: 'id, projectId', clips: 'id, documentId' })
+    await v3.table('projects').put(project)
+    await v3.table('documents').put({ ...document, data: new Uint8Array([7, 8]).buffer })
+    await v3.table('clips').put(clip)
+    v3.close()
+
+    const db = new KnittingDb(name)
+    expect(await new DexieProjectRepository(db).get('p1')).toEqual(project)
+    const documents = new DexieDocumentRepository(db)
+    expect(await documents.listByProject('p1')).toEqual([document])
+    expect(await documents.listClips('d1')).toEqual([clip])
+    expect(await documents.listStrokes('d1')).toEqual([])
+    const stroke = {
+      id: 's1',
+      documentId: 'd1',
+      page: 1,
+      kind: 'pen' as const,
+      size: 'fine' as const,
+      color: '#d3334f',
+      points: [{ x: 0.1, y: 0.1 }],
+      createdAt: 4,
+    }
+    await documents.saveStroke(stroke)
+    expect(await documents.listStrokes('d1')).toEqual([stroke])
+  })
+
+  it('retrouve un trait après fermeture et réouverture de la base', async () => {
+    const name = freshName()
+    const first = new DexieDocumentRepository(new KnittingDb(name))
+    const stroke = {
+      id: 's1',
+      documentId: 'd1',
+      page: 3,
+      kind: 'highlighter' as const,
+      size: 'thick' as const,
+      color: '#f2b705',
+      points: [{ x: 0.2, y: 0.3 }, { x: 0.6, y: 0.3 }],
+      createdAt: 9,
+    }
+    await first.saveStroke(stroke)
+    first.close()
+    expect(await new DexieDocumentRepository(new KnittingDb(name)).listStrokes('d1')).toEqual([stroke])
+  })
+
   it('crée un dépôt par défaut sur la base « knitting »', () => {
     const repository = new DexieDocumentRepository()
     expect(repository).toBeInstanceOf(DexieDocumentRepository)

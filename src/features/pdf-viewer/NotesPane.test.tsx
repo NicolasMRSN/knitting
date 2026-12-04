@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { Clip, NotesSize, PatternDocument } from '../../domain/documents'
+import { INK_COLORS, type Clip, type NotesSize, type PatternDocument, type Stroke } from '../../domain/documents'
 import { fakeHandle } from './fakePdfEngine'
 import { NotesPane } from './NotesPane'
 import type { PdfStatus } from './usePatternPdf'
 import type { NewClip } from './useClips'
+import type { NewStroke } from './useStrokes'
 
 const doc = (id: string, name: string, pageCount = 4): PatternDocument => ({ id, projectId: 'p1', name, pageCount, addedAt: 1 })
 const chale = doc('a', 'Châle')
@@ -21,6 +22,8 @@ interface Options {
   clips?: readonly Clip[]
   activeClipId?: string | null
   clipError?: string | null
+  strokes?: readonly Stroke[]
+  inkError?: string | null
   /** Ce que « enregistrer une capture » renvoie ; `null` simule un échec de stockage. */
   created?: Clip | null
 }
@@ -35,6 +38,8 @@ const clip = (id: string, name: string, page = 3): Clip => ({
 })
 /** Pas de captures : pour les tests qui rendent le panneau eux-mêmes. */
 const noClips = { clips: [], error: null, add: vi.fn(), rename: vi.fn(), remove: vi.fn() }
+/** Pas de gribouillis : pour les tests qui rendent le panneau eux-mêmes. */
+const noInk = { strokes: [], error: null, add: vi.fn(), remove: vi.fn(), undo: vi.fn(), clearPage: vi.fn() }
 const torsades = clip('c1', 'Torsades')
 const montage = clip('c2', 'Montage', 1)
 
@@ -48,6 +53,8 @@ function setup({
   clips = [],
   activeClipId = null,
   clipError = null,
+  strokes = [],
+  inkError = null,
   created = clip('nouvelle', 'Note 1', 2),
 }: Options = {}) {
   const handle = fakeHandle(4)
@@ -57,6 +64,14 @@ function setup({
     add: vi.fn<(clip: NewClip) => Promise<Clip | undefined>>(async () => created ?? undefined),
     rename: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
+  }
+  const inkApi = {
+    strokes,
+    error: inkError,
+    add: vi.fn<(stroke: NewStroke) => Promise<Stroke | undefined>>(async () => undefined),
+    remove: vi.fn(async () => undefined),
+    undo: vi.fn(async () => undefined),
+    clearPage: vi.fn(async () => undefined),
   }
   const callbacks = { onSelect: vi.fn(), onAdd: vi.fn(), onSize: vi.fn(), onSelectClip: vi.fn() }
   const view = render(
@@ -69,11 +84,12 @@ function setup({
       page={page}
       size={size}
       clips={clipApi}
+      ink={inkApi}
       activeClipId={activeClipId}
       {...callbacks}
     />,
   )
-  return { handle, clipApi, ...callbacks, user: userEvent.setup(), ...view }
+  return { handle, clipApi, inkApi, ...callbacks, user: userEvent.setup(), ...view }
 }
 
 const content = () => screen.getByRole('img', { name: /^Page \d sur \d/ })
@@ -217,7 +233,7 @@ describe('<NotesPane /> — page zoomable', () => {
     const handle = fakeHandle(4)
     handle.render = () => ({ done: Promise.reject(new Error('page corrompue')), cancel: vi.fn() })
     render(
-      <NotesPane documents={[chale]} selected={chale} handle={handle} status="ready" error={null} page={1} size="small" clips={noClips} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={vi.fn()} />,
+      <NotesPane documents={[chale]} selected={chale} handle={handle} status="ready" error={null} page={1} size="small" clips={noClips} ink={noInk} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={vi.fn()} />,
     )
     expect(await screen.findByRole('alert')).toHaveTextContent("Impossible d'afficher cette page.")
     expect(screen.getByRole('button', { name: 'Zoomer les notes' })).toBeEnabled()
@@ -237,6 +253,7 @@ describe('<NotesPane /> — page zoomable', () => {
         page={3}
         size="small"
         clips={noClips}
+        ink={noInk}
         activeClipId={null}
         onSelectClip={vi.fn()}
         onSelect={vi.fn()}
@@ -398,6 +415,7 @@ describe('<NotesPane /> — captures de zone', () => {
         page={page}
         size="small"
         clips={{ ...noClips, clips: [torsades, montage] }}
+        ink={noInk}
         activeClipId={activeClipId}
         onSelect={vi.fn()}
         onAdd={vi.fn()}
@@ -424,5 +442,259 @@ describe('<NotesPane /> — captures de zone', () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
       expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('button', { name: 'Montage' }))
     })
+  })
+})
+
+const oneStroke = (over: Partial<Stroke> = {}): Stroke => ({
+  id: 'trait',
+  documentId: 'a',
+  page: 2,
+  kind: 'pen',
+  size: 'medium',
+  color: INK_COLORS[1],
+  points: [
+    { x: 0.1, y: 0.25 },
+    { x: 0.5, y: 0.25 },
+  ],
+  createdAt: 1,
+  ...over,
+})
+
+const surface = () => screen.getByTestId('notes-surface')
+
+/** Un trait du doigt : appui, déplacement, relâchement (pointeur 1, repère du conteneur = repère de l'écran dans jsdom). */
+function swipe(from: [number, number], to: [number, number], pointerId = 1) {
+  fireEvent.pointerDown(surface(), { pointerId, clientX: from[0], clientY: from[1] })
+  fireEvent.pointerMove(surface(), { pointerId, clientX: to[0], clientY: to[1] })
+  fireEvent.pointerUp(surface(), { pointerId, clientX: to[0], clientY: to[1] })
+}
+
+describe('<NotesPane /> — dessin', () => {
+  async function startDrawing(options: Options = {}) {
+    const result = setup(options)
+    await waitFor(() => expect(transform().scale).toBe(0.6))
+    await result.user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
+    return result
+  }
+
+  it('propose de dessiner, remplace les pastilles par les outils, et agrandit les notes', async () => {
+    const { onSize } = await startDrawing()
+    expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Notes' })).not.toBeInTheDocument()
+    expect(onSize).toHaveBeenCalledWith('large')
+  })
+
+  it('laisse toute la largeur aux outils : plus de capture ni d’ajout de PDF pendant le dessin', async () => {
+    await startDrawing()
+    expect(screen.queryByRole('button', { name: 'Capturer la zone affichée' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un PDF')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dessiner sur la page' })).not.toBeInTheDocument()
+  })
+
+  it('ne redemande pas d’agrandir quand les notes le sont déjà', async () => {
+    const { onSize } = await startDrawing({ size: 'large' })
+    expect(onSize).not.toHaveBeenCalled()
+  })
+
+  it('ne propose pas de dessiner sans page affichée', () => {
+    setup({ status: 'loading' })
+    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toBeDisabled()
+  })
+
+  it('enregistre le trait du doigt, en fractions de la page (stylo rouge moyen par défaut)', async () => {
+    const { inkApi } = await startDrawing()
+    swipe([36, 120], [180, 120]) // échelle 0,6 : (0,1 ; 0,25) → (0,5 ; 0,25) sur la page 600×800
+    expect(inkApi.add).toHaveBeenCalledOnce()
+    const [drawn] = inkApi.add.mock.calls[0] ?? []
+    expect(drawn).toMatchObject({ page: 2, kind: 'pen', size: 'medium', color: INK_COLORS[1] })
+    expect(drawn?.points[0]?.x).toBeCloseTo(0.1, 3)
+    expect(drawn?.points[0]?.y).toBeCloseTo(0.25, 3)
+    expect(drawn?.points.at(-1)?.x).toBeCloseTo(0.5, 3)
+  })
+
+  it('un simple appui laisse un point', async () => {
+    const { inkApi } = await startDrawing()
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 120, clientY: 240 })
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 120, clientY: 240 })
+    expect(inkApi.add).toHaveBeenCalledOnce()
+    expect(inkApi.add.mock.calls[0]?.[0].points).toHaveLength(1)
+  })
+
+  it('trace avec l’outil, la couleur et l’épaisseur choisis', async () => {
+    const { user, inkApi } = await startDrawing()
+    await user.click(screen.getByRole('button', { name: 'Surligneur' }))
+    await user.click(screen.getByRole('button', { name: 'Jaune' }))
+    await user.click(screen.getByRole('button', { name: /Épaisseur : moyen/ }))
+    swipe([60, 120], [300, 120])
+    expect(inkApi.add.mock.calls[0]?.[0]).toMatchObject({ kind: 'highlighter', color: INK_COLORS[4], size: 'thick' })
+  })
+
+  it('montre le trait pendant qu’on le trace', async () => {
+    const { container } = await startDrawing()
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 60, clientY: 120 })
+    fireEvent.pointerMove(surface(), { pointerId: 1, clientX: 200, clientY: 200 })
+    expect(container.querySelectorAll('.notes-ink path')).toHaveLength(1)
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 200, clientY: 200 })
+    expect(container.querySelectorAll('.notes-ink path')).toHaveLength(0) // enregistré : c'est la liste qui le montre
+  })
+
+  it('ne déplace pas la page quand on dessine, même zoomée', async () => {
+    const { user } = await startDrawing()
+    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    const before = transform()
+    swipe([200, 200], [100, 100])
+    expect(transform()).toEqual(before)
+  })
+
+  it('un deuxième doigt abandonne le trait et pince pour zoomer', async () => {
+    const { inkApi } = await startDrawing()
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 150, clientY: 200 })
+    fireEvent.pointerDown(surface(), { pointerId: 2, clientX: 210, clientY: 200 })
+    fireEvent.pointerMove(surface(), { pointerId: 2, clientX: 270, clientY: 200 })
+    expect(transform().scale).toBeCloseTo(1.2, 1)
+    fireEvent.pointerUp(surface(), { pointerId: 2, clientX: 270, clientY: 200 })
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 150, clientY: 200 })
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('un geste interrompu par le système ne laisse aucun trait', async () => {
+    const { inkApi } = await startDrawing()
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 60, clientY: 120 })
+    fireEvent.pointerMove(surface(), { pointerId: 1, clientX: 200, clientY: 200 })
+    fireEvent.pointerCancel(surface(), { pointerId: 1 })
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('affiche les gribouillis de la page, et d’elle seule', async () => {
+    const { container } = setup({ strokes: [oneStroke(), oneStroke({ id: 'autre', page: 3 })] })
+    await waitFor(() => expect(transform().scale).toBe(0.6))
+    expect(container.querySelectorAll('.notes-ink path')).toHaveLength(1)
+  })
+
+  it('les montre aussi dans une capture de zone, qui est un morceau de la page', async () => {
+    const { container } = setup({
+      clips: [clip('c1', 'Torsades', 2)],
+      activeClipId: 'c1',
+      strokes: [oneStroke()],
+    })
+    await screen.findByRole('img', { name: 'Note : Torsades' })
+    expect(container.querySelectorAll('.notes-ink path')).toHaveLength(1)
+  })
+
+  it('gomme : un appui sur un trait l’efface', async () => {
+    const { user, inkApi } = await startDrawing({ strokes: [oneStroke()] })
+    await user.click(screen.getByRole('button', { name: 'Gomme' }))
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 120, clientY: 125 }) // (0,2 ; 0,26) : sur le trait
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 120, clientY: 125 })
+    expect(inkApi.remove).toHaveBeenCalledWith('trait')
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('gomme : n’efface pas deux fois le même trait en glissant dessus', async () => {
+    const { user, inkApi } = await startDrawing({ strokes: [oneStroke()] })
+    await user.click(screen.getByRole('button', { name: 'Gomme' }))
+    fireEvent.pointerDown(surface(), { pointerId: 1, clientX: 100, clientY: 120 })
+    fireEvent.pointerMove(surface(), { pointerId: 1, clientX: 140, clientY: 121 })
+    fireEvent.pointerMove(surface(), { pointerId: 1, clientX: 180, clientY: 120 })
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 180, clientY: 120 })
+    expect(inkApi.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('gomme : ne touche rien loin des traits', async () => {
+    const { user, inkApi } = await startDrawing({ strokes: [oneStroke()] })
+    await user.click(screen.getByRole('button', { name: 'Gomme' }))
+    swipe([300, 450], [310, 450])
+    expect(inkApi.remove).not.toHaveBeenCalled()
+  })
+
+  it('annule le dernier trait de la page affichée', async () => {
+    const { user, inkApi } = await startDrawing({ strokes: [oneStroke()] })
+    await user.click(screen.getByRole('button', { name: 'Annuler le dernier trait' }))
+    expect(inkApi.undo).toHaveBeenCalledWith(2)
+  })
+
+  it('efface toute la page en deux appuis', async () => {
+    const { user, inkApi } = await startDrawing({ strokes: [oneStroke()] })
+    await user.click(screen.getByRole('button', { name: 'Tout effacer sur cette page' }))
+    expect(inkApi.clearPage).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Sûr ? Tout effacer sur cette page' }))
+    expect(inkApi.clearPage).toHaveBeenCalledWith(2)
+  })
+
+  it('désactive annuler et tout effacer sur une page sans trait', async () => {
+    await startDrawing({ strokes: [oneStroke({ page: 3 })] })
+    expect(screen.getByRole('button', { name: 'Annuler le dernier trait' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tout effacer sur cette page' })).toBeDisabled()
+  })
+
+  it('termine le dessin : les pastilles reviennent et la page se déplace de nouveau', async () => {
+    const { user, inkApi } = await startDrawing()
+    await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
+    expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Notes' })).toBeInTheDocument()
+    swipe([60, 120], [300, 120])
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('un clic droit de souris ne trace rien', async () => {
+    const { inkApi } = await startDrawing()
+    fireEvent.pointerDown(surface(), { pointerId: 1, pointerType: 'mouse', button: 2, clientX: 60, clientY: 120 })
+    fireEvent.pointerUp(surface(), { pointerId: 1, pointerType: 'mouse', button: 2, clientX: 60, clientY: 120 })
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('la main déplace la page au lieu de dessiner', async () => {
+    const { user, inkApi } = await startDrawing()
+    await user.click(screen.getByRole('button', { name: 'Déplacer la page' }))
+    swipe([60, 120], [300, 120])
+    expect(inkApi.add).not.toHaveBeenCalled()
+  })
+
+  it('met le focus sur l’outil en cours en entrant, puis le rend au crayon en sortant', async () => {
+    const { user } = await startDrawing()
+    expect(screen.getByRole('button', { name: 'Stylo' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
+    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toHaveFocus()
+  })
+
+  it('Échap termine le dessin', async () => {
+    const { user } = await startDrawing()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+  })
+
+  it('annonce le nombre de traits de la page', async () => {
+    const { container } = await startDrawing({ strokes: [oneStroke(), oneStroke({ id: 'deux' }), oneStroke({ id: 'ailleurs', page: 3 })] })
+    expect(container.querySelector('[aria-live="polite"]')).toHaveTextContent('Dessin : 2 traits sur cette page')
+  })
+
+  it('désarme « tout effacer » quand on change de page', async () => {
+    const { user, rerender, clipApi, inkApi, handle, onSelect, onAdd, onSize, onSelectClip } = await startDrawing({ strokes: [oneStroke(), oneStroke({ id: 'p3', page: 3 })] })
+    await user.click(screen.getByRole('button', { name: 'Tout effacer sur cette page' }))
+    expect(screen.getByRole('button', { name: 'Sûr ? Tout effacer sur cette page' })).toBeInTheDocument()
+    rerender(
+      <NotesPane documents={[chale]} selected={chale} handle={handle} status="ready" error={null} page={3} size="small" clips={clipApi} ink={inkApi} activeClipId={null} onSelect={onSelect} onAdd={onAdd} onSize={onSize} onSelectClip={onSelectClip} />,
+    )
+    expect(screen.queryByRole('button', { name: 'Sûr ? Tout effacer sur cette page' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tout effacer sur cette page' })).toBeInTheDocument()
+  })
+
+  it('montre l’erreur de stockage des gribouillis', () => {
+    setup({ inkError: "Impossible d'enregistrer ce trait." })
+    expect(screen.getByRole('alert')).toHaveTextContent("Impossible d'enregistrer ce trait.")
+  })
+})
+
+describe('<NotesPane /> — pleine hauteur (patron écrit)', () => {
+  it('prend la place libre : plus de bouton de taille, et le dessin n’agrandit rien', async () => {
+    const onSize = vi.fn()
+    const user = userEvent.setup()
+    const { container } = render(
+      <NotesPane documents={[chale]} selected={chale} handle={fakeHandle(4)} status="ready" error={null} page={1} size="small" clips={noClips} ink={noInk} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={onSize} fill />,
+    )
+    expect(container.querySelector('section')).toHaveAttribute('data-fill', 'true')
+    expect(screen.queryByRole('button', { name: 'Changer la taille des notes' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
+    expect(onSize).not.toHaveBeenCalled()
   })
 })

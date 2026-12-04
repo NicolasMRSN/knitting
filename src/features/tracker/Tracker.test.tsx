@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
-import type { ProjectRepository } from '../../domain/projects'
+import { createProject, createSection, createWrittenProject, type Project, type ProjectRepository } from '../../domain/projects'
 import { fakePdfBytes, fakePdfEngine } from '../pdf-viewer/fakePdfEngine'
 import { Tracker } from './Tracker'
 
@@ -277,5 +277,192 @@ describe('<Tracker />', () => {
       expect(screen.getByText(/Aucun compteur/)).toBeInTheDocument()
       await waitFor(async () => expect((await repository.list())[0]?.tracker.counters).toEqual([]))
     })
+  })
+})
+
+const writtenProject = (row = 1): Project => {
+  const base = createWrittenProject({
+    id: 'ecrit',
+    name: 'Pull Skratstillet',
+    sections: [createSection({ id: 's1', name: 'Bas devant', rows: 20 }), createSection({ id: 's2', name: 'Corps', rows: 100 })],
+    now: 5000,
+  })
+  return { ...base, tracker: { ...base.tracker, row } }
+}
+
+describe('<Tracker /> — patron écrit (sans grille)', () => {
+  async function openWritten(row = 1) {
+    const repository = new MemoryProjectRepository()
+    await repository.save(writtenProject(row))
+    const user = userEvent.setup()
+    renderTracker(repository)
+    await screen.findByRole('heading', { name: /Rang/ })
+    return { user, repository }
+  }
+
+  it('ne montre ni grille, ni colonne, ni marqueurs magiques', async () => {
+    await openWritten()
+    expect(screen.queryByRole('slider', { name: 'Colonne en cours' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Marqueurs magiques' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Marqueur de rang/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Rang 1/ })).toHaveTextContent('/ 120')
+  })
+
+  it('dit dans quelle section on est, et passe à la suivante sans remettre le rang à zéro', async () => {
+    const { user } = await openWritten(20)
+    expect(screen.getByText('Bas devant')).toBeInTheDocument()
+    expect(screen.getByText('rang 20 sur 20')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    expect(screen.getByRole('heading', { name: /Rang 21/ })).toBeInTheDocument()
+    expect(screen.getByText('Corps')).toBeInTheDocument()
+    expect(screen.getByText('rang 1 sur 100')).toBeInTheDocument()
+  })
+
+  it('annonce la section avec le rang aux lecteurs d’écran', async () => {
+    const { user } = await openWritten(20)
+    const announcement = screen.getByRole('status', { name: 'Position dans le patron' })
+    expect(announcement).toHaveTextContent('Rang 20 sur 120, Bas devant, rang 20 sur 20')
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    expect(announcement).toHaveTextContent('Rang 21 sur 120, Corps, rang 1 sur 100')
+  })
+
+  it('enregistre le rang comme pour un projet à grille', async () => {
+    const { user, repository } = await openWritten()
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.row).toBe(2))
+  })
+
+  it('modifie le nom et les sections : le total, la section affichée et le stockage suivent', async () => {
+    const { user, repository } = await openWritten(25)
+    await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+    await user.clear(screen.getByLabelText('Nom du projet'))
+    await user.type(screen.getByLabelText('Nom du projet'), 'Skratstillet')
+    await user.clear(screen.getByLabelText('Nom de la section 2'))
+    await user.type(screen.getByLabelText('Nom de la section 2'), 'Tronc')
+    await user.clear(screen.getByLabelText('Rangs de la section 2'))
+    await user.type(screen.getByLabelText('Rangs de la section 2'), '80')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Rang 25/ })).toHaveTextContent('/ 100')
+    expect(screen.getByText('Tronc')).toBeInTheDocument()
+    expect(screen.getByText('rang 5 sur 80')).toBeInTheDocument()
+    await waitFor(async () => {
+      const saved = await repository.get('ecrit')
+      expect(saved?.name).toBe('Skratstillet')
+      expect(saved?.tracker.totalRows).toBe(100)
+    })
+  })
+
+  it('rend le focus au bouton « Modifier le projet » après l’enregistrement', async () => {
+    const { user } = await openWritten()
+    await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(screen.getByRole('button', { name: 'Modifier le projet' })).toHaveFocus()
+  })
+
+  describe('grille repérée sur le PDF', () => {
+    const pdf = new File([fakePdfBytes(3)], 'pull.pdf', { type: 'application/pdf' })
+
+    async function openWithPdf(row = 1) {
+      const opened = await openWritten(row)
+      await opened.user.upload(screen.getByLabelText('Ajouter un PDF'), pdf)
+      await screen.findByRole('img', { name: /de pull/ }, { timeout: SLOW_RENDER })
+      return opened
+    }
+
+    // Sous jsdom la page n'a pas de canvas : rien n'est détecté, on règle donc à la main (le chemin de repli).
+    async function addGrid(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: 'Ajouter une grille à cette page' }))
+      await user.click(await screen.findByRole('button', { name: 'Utiliser cette grille' }))
+    }
+
+    it('ajoute la grille du diagramme : le suivi prend ses colonnes, tout est enregistré', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      expect(await screen.findByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 1 / 10')
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved?.pageGrid).toMatchObject({ page: 1, columns: 10, rows: 8 })
+        expect(saved?.tracker.totalStitches).toBe(10)
+      })
+    })
+
+    it('avance la colonne avec les boutons, et la retient', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      await user.click(await screen.findByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
+      await user.click(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
+      expect(screen.getByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 3 / 10')
+      await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.stitch).toBe(3))
+    })
+
+    it('retire la grille : le suivi n’a plus qu’une colonne', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      await user.click(await screen.findByRole('button', { name: 'Régler la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Retirer la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer la grille' }))
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved).not.toHaveProperty('pageGrid')
+        expect(saved?.tracker.totalStitches).toBe(1)
+      })
+    })
+
+    it('ne propose pas de grille avant d’avoir un PDF', async () => {
+      await openWritten()
+      expect(screen.getByRole('button', { name: 'Ajouter une grille à cette page' })).toBeDisabled()
+    })
+  })
+
+  it('garde les compteurs et la zone du PDF', async () => {
+    await openWritten()
+    expect(screen.getByRole('region', { name: 'Compteurs' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Notes et page du PDF' })).toHaveAttribute('data-fill', 'true')
+  })
+})
+
+describe('<Tracker /> — projets', () => {
+  it('ne propose pas de modifier les sections d’un projet à grille', async () => {
+    await setup()
+    expect(screen.queryByRole('button', { name: 'Modifier le projet' })).not.toBeInTheDocument()
+  })
+
+  it('ouvre le projet demandé plutôt que le plus récent', async () => {
+    const repository = new MemoryProjectRepository()
+    await repository.save(createProject({ id: 'vieux', name: 'Ancien', totalRows: 30, totalStitches: 10, now: 1 }))
+    await repository.save(writtenProject())
+    render(<Tracker repository={repository} documentRepository={new MemoryDocumentRepository()} pdfEngine={fakePdfEngine()} projectId="vieux" />)
+    expect(await screen.findByRole('heading', { name: /Rang 1/ })).toHaveTextContent('/ 30')
+  })
+
+  it('renvoie à la liste des projets', async () => {
+    const onShowProjects = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <Tracker
+        repository={new MemoryProjectRepository()}
+        documentRepository={new MemoryDocumentRepository()}
+        pdfEngine={fakePdfEngine()}
+        onShowProjects={onShowProjects}
+      />,
+    )
+    await screen.findByRole('heading', { name: /Rang/ })
+    await user.click(screen.getByRole('button', { name: 'Mes projets' }))
+    expect(onShowProjects).toHaveBeenCalledOnce()
+  })
+
+  it('communique le projet affiché, pour que la liste le marque comme ouvert', async () => {
+    const onProjectLoaded = vi.fn()
+    render(
+      <Tracker
+        repository={new MemoryProjectRepository()}
+        documentRepository={new MemoryDocumentRepository()}
+        pdfEngine={fakePdfEngine()}
+        onProjectLoaded={onProjectLoaded}
+      />,
+    )
+    await screen.findByRole('heading', { name: /Rang/ })
+    await waitFor(() => expect(onProjectLoaded).toHaveBeenCalledWith(expect.any(String)))
   })
 })

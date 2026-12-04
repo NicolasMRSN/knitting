@@ -1,4 +1,4 @@
-import type { Clip, DocumentRepository, PatternDocument } from '../domain/documents'
+import type { Clip, DocumentRepository, PatternDocument, Stroke } from '../domain/documents'
 
 /**
  * Dépôt en mémoire : sert aux tests et de secours quand IndexedDB est indisponible
@@ -7,6 +7,7 @@ import type { Clip, DocumentRepository, PatternDocument } from '../domain/docume
 export class MemoryDocumentRepository implements DocumentRepository {
   readonly #documents = new Map<string, { document: PatternDocument; data: ArrayBuffer }>()
   readonly #clips = new Map<string, Clip>()
+  readonly #strokes = new Map<string, Stroke>()
 
   async listByProject(projectId: string): Promise<readonly PatternDocument[]> {
     return [...this.#documents.values()]
@@ -30,6 +31,7 @@ export class MemoryDocumentRepository implements DocumentRepository {
   async remove(id: string): Promise<void> {
     this.#documents.delete(id)
     for (const clip of this.#clips.values()) if (clip.documentId === id) this.#clips.delete(clip.id)
+    for (const stroke of this.#strokes.values()) if (stroke.documentId === id) this.#strokes.delete(stroke.id)
   }
 
   async listClips(documentId: string): Promise<readonly Clip[]> {
@@ -49,5 +51,30 @@ export class MemoryDocumentRepository implements DocumentRepository {
 
   async hasClip(id: string): Promise<boolean> {
     return this.#clips.has(id)
+  }
+
+  async listStrokes(documentId: string): Promise<readonly Stroke[]> {
+    return [...this.#strokes.values()]
+      .filter((stroke) => stroke.documentId === documentId)
+      .map((stroke) => structuredClone(stroke))
+      .sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  async saveStroke(stroke: Stroke): Promise<void> {
+    this.#strokes.set(stroke.id, structuredClone(stroke))
+  }
+
+  async removeStroke(id: string): Promise<void> {
+    this.#strokes.delete(id)
+  }
+
+  async hasStroke(id: string): Promise<boolean> {
+    return this.#strokes.has(id)
+  }
+
+  async clearPage(documentId: string, page: number): Promise<void> {
+    for (const stroke of this.#strokes.values()) {
+      if (stroke.documentId === documentId && stroke.page === page) this.#strokes.delete(stroke.id)
+    }
   }
 }

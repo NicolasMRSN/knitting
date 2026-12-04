@@ -40,10 +40,16 @@ export const DEMO_MARKERS: readonly MagicMarker[] = [
 ]
 
 /** Projet de départ tant que l'import de patrons n'existe pas : une grille de démonstration. */
+/**
+ * Identifiant fixe : au premier lancement la lecture peut tourner deux fois de suite (StrictMode, onglets
+ * ouverts ensemble) ; avec un identifiant aléatoire on aurait deux projets de démonstration.
+ */
+const DEMO_PROJECT_ID = 'demo'
+
 export function createDemoProject(): Project {
   return {
     ...createProject({
-      id: crypto.randomUUID(),
+      id: DEMO_PROJECT_ID,
       name: 'Projet de démonstration',
       totalRows: DEMO_CHART.rows,
       totalStitches: DEMO_CHART.cols,

@@ -1,7 +1,7 @@
 # ADR-0003 : Rendu PDF avec pdf.js et couche d'annotation séparée
 
 **Date** : 2026-12-03
-**Status** : accepted (lecteur livré ; annotations et captures à venir)
+**Status** : accepted (lecteur, captures de zone et gribouillis livrés)
 **Deciders** : Nicolas M.
 
 ## Context
@@ -30,6 +30,16 @@ Il faut afficher n'importe quel PDF de patron, superposer un marqueur de rang (c
 - « ＋ Zone » enregistre la zone **actuellement visible** ; depuis une capture, la nouvelle zone est exprimée par rapport à la page (`visibleRegion(frame, view, parent)`), jamais par rapport à la capture. Zone minimale : 2 % de la page (refusée, pas arrondie en silence).
 - Les captures vivent dans la table Dexie `clips` (schéma **v3**, migration testée depuis v2) et sont gérées par `DocumentRepository` : supprimer un document supprime ses captures dans la même transaction. Elles sont dans l'export JSON avec leur PDF (sauvegarde v2, ADR-0005).
 - Un second tap sur la capture active ouvre sa fiche : renommer, ou supprimer en deux taps. La page choisie au bandeau ramène à la page.
+
+### Gribouillis (livrés)
+
+- Un gribouillis (`Stroke`) est un **trait à main levée sur une page d'un PDF** : points en coordonnées normalisées (0–1) de la page, stylo ou surligneur, épaisseur (fin / moyen / épais) et couleur d'une **palette fermée** de cinq couleurs. Pas d'image : le trait est un tracé SVG par-dessus le canvas, net à tout zoom. Un patron écrit n'a pas de grille : c'est ce qui permet d'y entourer, souligner, noter une taille.
+- Les points sont **éclaircis** à l'enregistrement (écart minimal d'un demi-millième de page, dernier point toujours gardé) et plafonnés à 2 000 par trait : un doigt produit des centaines de points par seconde.
+- La couche SVG est dessinée dans le repère de la page, avec pour fenêtre la zone affichée : une **capture de zone montre aussi les gribouillis** de sa région. Elle ne capte aucun toucher ; tout passe par la surface de la vue, qui reste **un seul `transform`**.
+- En mode dessin, **un doigt trace** (la page ne se déplace plus), **un deuxième doigt abandonne le trait et pince** pour zoomer, et les boutons −/＋ restent là (règle 6 : jamais un geste seul). Un geste interrompu par le système (`pointercancel`) ne laisse aucun trait.
+- Outils : stylo, surligneur, **gomme au trait** (un appui ou un glissé efface les traits touchés, une seule fois par geste), annuler le dernier trait de la page, **tout effacer sur la page en deux appuis**. Les outils remplacent les pastilles du conteneur de notes tant qu'on dessine, qui s'agrandit.
+- Écriture à chaque trait (règle 4) : le trait apparaît tout de suite et est retiré si le stockage refuse ; un effacement refusé laisse le trait à l'écran, avec un message.
+- Table Dexie `strokes` (schéma **v4**, migration testée depuis v3). Supprimer un document supprime ses gribouillis dans la même transaction. Ils sont dans l'export JSON (sauvegarde v3, ADR-0005), et l'import n'ajoute que les traits manquants des documents connus.
 
 ## Alternatives Considered
 

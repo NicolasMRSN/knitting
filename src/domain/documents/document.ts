@@ -5,6 +5,7 @@
  */
 import type { Frame, Size, View } from '../charts'
 import type { Clip } from './clip'
+import type { Stroke } from './ink'
 
 export interface PatternDocument {
   readonly id: string
@@ -72,7 +73,7 @@ export interface DocumentRepository {
   data(id: string): Promise<ArrayBuffer | undefined>
   /** Un identifiant est-il déjà pris (par n'importe quel projet) ? Sans lire les octets. */
   hasDocument(id: string): Promise<boolean>
-  /** Supprime le document, ses octets et ses captures. */
+  /** Supprime le document, ses octets, ses captures et ses gribouillis. */
   remove(id: string): Promise<void>
   /** Captures de zone d'un document, de la plus ancienne à la plus récente. */
   listClips(documentId: string): Promise<readonly Clip[]>
@@ -81,6 +82,14 @@ export interface DocumentRepository {
   removeClip(id: string): Promise<void>
   /** Une capture porte-t-elle déjà cet identifiant (sous n'importe quel document) ? */
   hasClip(id: string): Promise<boolean>
+  /** Gribouillis d'un document, du plus ancien au plus récent (celui du dessus). */
+  listStrokes(documentId: string): Promise<readonly Stroke[]>
+  saveStroke(stroke: Stroke): Promise<void>
+  removeStroke(id: string): Promise<void>
+  /** Un trait porte-t-il déjà cet identifiant (sous n'importe quel document) ? */
+  hasStroke(id: string): Promise<boolean>
+  /** Efface tous les traits d'une page du document, et d'elle seule. */
+  clearPage(documentId: string, page: number): Promise<void>
 }
 
 const MIN_RENDER_SCALE = 1

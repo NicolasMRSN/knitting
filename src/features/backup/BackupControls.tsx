@@ -32,6 +32,7 @@ function summary(added: number, updated: number, kept: number, attachments: Impo
     kept > 0 && plural(kept, 'conservé', 'conservés'),
     attachments.documentsAdded > 0 && plural(attachments.documentsAdded, 'PDF ajouté', 'PDF ajoutés'),
     attachments.clipsAdded > 0 && plural(attachments.clipsAdded, 'capture ajoutée', 'captures ajoutées'),
+    attachments.strokesAdded > 0 && plural(attachments.strokesAdded, 'gribouillis ajouté', 'gribouillis ajoutés'),
   ].filter(Boolean)
   return `Sauvegarde importée : ${parts.join(', ') || 'aucun projet dans ce fichier'}.`
 }
@@ -114,7 +115,7 @@ export function BackupControls({
         setMessage({ kind: 'error', text: ATTACHMENTS_NOT_SAVED })
         return
       }
-      if (attachments.documentsAdded + attachments.clipsAdded > 0) onAttachmentsImported()
+      if (attachments.documentsAdded + attachments.clipsAdded + attachments.strokesAdded > 0) onAttachmentsImported()
       setMessage({ kind: 'ok', text: summary(merged.added, merged.updated, merged.kept, attachments) })
     } catch {
       setMessage({ kind: 'error', text: "Impossible d'importer cette sauvegarde : l'appareil n'a pas pu l'enregistrer." })

@@ -131,5 +131,88 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .notes-surface { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .notes-surface:active { cursor: grabbing; }
 .notes-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
+.notes-surface.drawing { cursor: crosshair; }
+.notes-surface.drawing:active { cursor: crosshair; }
+.notes-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
+/* Outils de dessin : à la place des pastilles dans l'en-tête des notes (cibles de 40 px, jamais un geste seul). */
+.ink-bar { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 0 2px; }
+.ink-group { flex: none; display: flex; gap: 2px; padding-right: 4px; margin-right: 2px; }
+.ink-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 40px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; font-size: 1.1rem; color: var(--ink); cursor: pointer; }
+.ink-btn[aria-pressed='true'] { border-color: var(--primary); background: #fff; }
+.ink-btn:disabled { opacity: .35; cursor: default; }
+.ink-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.ink-swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .6); }
+.ink-size { border-radius: 50%; background: var(--ink); }
+.ink-clear.armed { background: #fde8e1; color: #7a2410; font-weight: 700; font-size: .85rem; padding: 0 8px; }
+.ink-colors { flex-basis: 100%; padding-bottom: 2px; }
+.ink-done { margin-left: auto; color: var(--primary); font-weight: 700; }
 .notes-zoom { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 4px; }
 .notes-zoom button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(0, 0, 0, .2); background: rgba(255, 255, 255, .85); font-size: 1.15rem; font-weight: 700; color: var(--ink); padding: 0; }
+
+/* ---- Projets : liste, création, patron écrit ---- */
+.projects { display: flex; flex-direction: column; gap: 10px; min-height: calc(100dvh - 24px); }
+.projects h1 { font-size: 1.4rem; margin: 0; }
+.projects h2 { font-size: 1rem; margin: 0; }
+.projects small { color: #645d6e; font-size: .85rem; }
+.screen-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.primary-button { min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font: inherit; font-weight: 700; }
+.primary-button:disabled { opacity: .4; }
+.project-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.project-card { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.project-card.current { border: 2px solid var(--primary); }
+.project-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tag { justify-self: start; padding: 2px 8px; border-radius: 20px; background: #e5eeee; color: #1f4549; font-size: .75rem; font-weight: 700; }
+.current-tag { background: var(--primary); color: #fff; }
+.project-bar { height: 8px; border-radius: 6px; background: #ece6dc; overflow: hidden; }
+.project-bar i { display: block; height: 100%; background: var(--primary); }
+.project-actions { display: flex; gap: 8px; }
+.project-actions button { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.project-actions .danger { color: #9b2a10; border-color: #e7b4a5; }
+.screen-note { margin: 0; font-size: .8rem; color: #4a4453; }
+.new-project { display: grid; gap: 10px; }
+.field { display: grid; gap: 4px; font-size: .8rem; font-weight: 700; color: #4a4453; }
+.field input[type='text'] { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #8f8798; font: inherit; background: #fff; width: 100%; color: var(--ink); }
+input::placeholder { color: #645d6e; opacity: 1; }
+.field-hint { margin: 0; font-size: .8rem; color: #4a4453; }
+.field-error { color: #9b2a10; font-weight: 700; }
+.field input[aria-invalid='true'] { border-color: #b3261e; }
+.pdf-pick { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px dashed #8f8798; background: #fff; font-size: .85rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.pdf-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.section-row { display: grid; grid-template-columns: 1fr 84px 44px; gap: 6px; align-items: end; }
+.section-remove { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); padding: 0; }
+.section-remove:disabled { opacity: .35; }
+.new-project > button:not(.primary-button) { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.total { margin: 0; text-align: right; font-size: .9rem; font-weight: 700; }
+.section-line { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.notes[data-fill='true'] { flex: 1 1 auto; height: auto; min-height: 320px; }
+.notes[data-fill='true'] .notes-body { min-height: 260px; }
+
+/* Grille du diagramme repérée sur la page du PDF (ADR-0007) : calque dans le repère de la page, traits d'épaisseur constante à l'écran. */
+.grid-overlay { position: absolute; inset: 0; pointer-events: none; }
+.grid-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.grid-overlay svg * { vector-effect: non-scaling-stroke; }
+.grid-lines path { fill: none; stroke: #2f7d4f; stroke-width: 1; opacity: .75; }
+.grid-frame { fill: rgba(47, 125, 79, .08); stroke: #2f7d4f; stroke-width: 2.5; }
+.grid-overlay[data-mode='manual'] .grid-lines path { stroke: #d9663f; }
+.grid-overlay[data-mode='manual'] .grid-frame { fill: rgba(217, 102, 63, .08); stroke: #d9663f; }
+.grid-band { fill: #f2b705; opacity: .38; }
+.grid-column { stroke: #d9663f; stroke-width: 3; }
+/* Les poignées gardent 44 px à l'écran quel que soit le zoom de la page (--page-scale). */
+.grid-handle { position: absolute; width: calc(44px / var(--page-scale, 1)); height: calc(44px / var(--page-scale, 1)); transform: translate(-50%, -50%); border-radius: 50%; border: 0; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; }
+.grid-handle::after { content: ''; position: absolute; inset: 30%; border-radius: 50%; background: #d9663f; border: calc(2px / var(--page-scale, 1)) solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.grid-handle:focus-visible { outline: calc(3px / var(--page-scale, 1)) solid var(--primary); outline-offset: calc(2px / var(--page-scale, 1)); }
+.grid-bar { display: grid; gap: 6px; padding: 8px; background: #f6f1ea; border-top: 1px solid var(--line); }
+.grid-bar p { margin: 0; font-size: .82rem; }
+.grid-bar button { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.grid-bar button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.grid-bar button.danger { color: #9b2a10; border-color: #e7b4a5; }
+.grid-bar button.danger.armed { background: #9b2a10; border-color: #9b2a10; color: #fff; }
+.grid-bar button:disabled { opacity: .4; }
+.grid-buttons { display: flex; gap: 6px; }
+.grid-buttons button { flex: 1; }
+.grid-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; }
+.grid-step > span { flex-basis: 100%; text-align: center; font-size: .72rem; color: #5b5466; }
+.grid-step output { min-width: 34px; text-align: center; font-weight: 700; }
+.grid-bar-track { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
+.grid-bar-track output { font-weight: 700; font-size: .9rem; }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Clip, PatternDocument } from '../domain/documents'
-import { createProject, type Project } from '../domain/projects'
+import type { Clip, PatternDocument, Stroke } from '../domain/documents'
+import { createPageGrid } from '../domain/pagegrid'
+import { createProject, createWrittenProject, setPageGrid, type Project } from '../domain/projects'
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
@@ -24,7 +25,20 @@ const clip: Clip = {
   region: { x: 0.1, y: 0.2, w: 0.5, h: 0.25 },
   createdAt: 3000,
 }
-const attachments: BackupAttachments = { documents: [{ document: patternDocument, data: pdfBytes() }], clips: [clip] }
+const stroke: Stroke = {
+  id: 's1',
+  documentId: 'd1',
+  page: 2,
+  kind: 'highlighter',
+  size: 'medium',
+  color: '#f2b705',
+  points: [
+    { x: 0.1, y: 0.2 },
+    { x: 0.6, y: 0.2 },
+  ],
+  createdAt: 3500,
+}
+const attachments: BackupAttachments = { documents: [{ document: patternDocument, data: pdfBytes() }], clips: [clip], strokes: [stroke] }
 /** Entrée de document telle qu'écrite dans le fichier. */
 const fileDocument = (over: Record<string, unknown> = {}) => ({
   ...patternDocument,
@@ -59,16 +73,16 @@ describe('serializeBackup / parseBackup', () => {
   it('relit exactement ce qui a été exporté', () => {
     const other = { ...base, id: 'p2', name: 'Bonnet' }
     const text = serializeBackup([full, other], 5000)
-    expect(parseBackup(text)).toEqual({ ok: true, projects: [full, other], documents: [], clips: [] })
+    expect(parseBackup(text)).toEqual({ ok: true, projects: [full, other], documents: [], clips: [], strokes: [] })
   })
 
   it("marque le fichier : format, version et date d'export", () => {
     const parsed = JSON.parse(serializeBackup([base], 5000))
-    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 2, exportedAt: 5000 })
+    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 3, exportedAt: 5000 })
   })
 
   it('exporte une liste vide sans erreur', () => {
-    expect(parseBackup(serializeBackup([], 1))).toEqual({ ok: true, projects: [], documents: [], clips: [] })
+    expect(parseBackup(serializeBackup([], 1))).toEqual({ ok: true, projects: [], documents: [], clips: [], strokes: [] })
   })
 
   it('accepte un compteur créé avant le premier rang (startRow = 0)', () => {
@@ -76,7 +90,7 @@ describe('serializeBackup / parseBackup', () => {
       ...base,
       tracker: { ...base.tracker, counters: [{ id: 'c0', name: 'Dès le début', kind: 'manual', startRow: 0, value: 0 }] },
     }
-    expect(parseBackup(serializeBackup([early], 1))).toEqual({ ok: true, projects: [early], documents: [], clips: [] })
+    expect(parseBackup(serializeBackup([early], 1))).toEqual({ ok: true, projects: [early], documents: [], clips: [], strokes: [] })
   })
 
   it('ignore les champs inconnus au lieu de les recopier', () => {
@@ -141,6 +155,7 @@ describe('sauvegarde complète : PDF et captures de zone', () => {
     expect(result.documents[0]?.document).toEqual(patternDocument)
     expect([...new Uint8Array(result.documents[0]?.data as ArrayBuffer)]).toEqual([...new Uint8Array(pdfBytes())])
     expect(result.clips).toEqual([clip])
+    expect(result.strokes).toEqual([stroke])
   })
 
   it('écrit les octets du PDF en base64 dans le fichier', () => {
@@ -151,7 +166,7 @@ describe('sauvegarde complète : PDF et captures de zone', () => {
 
   it('accepte une sauvegarde v1 (sans PDF ni captures)', () => {
     const result = parseBackup(envelope({ version: 1 }))
-    expect(result).toMatchObject({ ok: true, documents: [], clips: [] })
+    expect(result).toMatchObject({ ok: true, documents: [], clips: [], strokes: [] })
   })
 
   it('ignore les champs inconnus d’un PDF ou d’une capture', () => {
@@ -203,21 +218,70 @@ describe('sauvegarde complète : PDF et captures de zone', () => {
   })
 })
 
+describe('gribouillis dans la sauvegarde', () => {
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+  const withStrokes = (strokes: unknown[]) => envelope({ documents: [fileDocument()], strokes })
+
+  it('accepte une sauvegarde v2 (sans traits)', () => {
+    const result = parseBackup(envelope({ version: 2, documents: [fileDocument()] }))
+    expect(result).toMatchObject({ ok: true, strokes: [] })
+  })
+
+  it('écrit les traits dans le fichier et ignore leurs champs inconnus', () => {
+    const parsed = JSON.parse(serializeBackup([base], 1, attachments))
+    expect(parsed.strokes).toEqual([stroke])
+    const result = parseBackup(withStrokes([{ ...stroke, secret: 'x' }]))
+    expect(result.ok && 'secret' in (result.strokes[0] ?? {})).toBe(false)
+  })
+
+  it.each([
+    ['rattaché à un PDF absent', { ...stroke, documentId: 'inconnu' }],
+    ['au-delà des pages du PDF', { ...stroke, page: 5 }],
+    ['sans page', { ...stroke, page: 0 }],
+    ['sans identifiant', { ...stroke, id: '' }],
+    ['sans point', { ...stroke, points: [] }],
+    ['dont un point n’est pas un nombre', { ...stroke, points: [{ x: 'a', y: 0 }] }],
+    ['de couleur hors palette', { ...stroke, color: '#123456' }],
+    ['de type inconnu', { ...stroke, kind: 'pinceau' }],
+    ['de taille inconnue', { ...stroke, size: 'énorme' }],
+    ['aux points démesurés', { ...stroke, points: Array.from({ length: 2001 }, () => ({ x: 0.5, y: 0.5 })) }],
+  ])('refuse un trait %s', (_label, entry) => {
+    expect(failure(withStrokes([entry]))).toMatch(/Trait 1/)
+  })
+
+  it('refuse un fichier chargé d’un nombre déraisonnable de traits, sans les examiner un par un', () => {
+    expect(failure(withStrokes(new Array(50_001).fill(0)))).toMatch(/Trop de traits/)
+  })
+
+  it('refuse deux traits de même identifiant', () => {
+    expect(failure(withStrokes([stroke, stroke]))).toMatch(/en double/)
+  })
+
+  it('ramène dans la page un point qui en sort (même règle que le dessin)', () => {
+    const result = parseBackup(withStrokes([{ ...stroke, points: [{ x: -1, y: 2 }] }]))
+    expect(result.ok && result.strokes[0]?.points).toEqual([{ x: 0, y: 1 }])
+  })
+})
+
 describe('willExceedBackupLimit (un export doit toujours pouvoir être réimporté)', () => {
   const doc = (bytes: number) => ({ document: patternDocument, data: new ArrayBuffer(bytes) })
 
   it('laisse passer une sauvegarde ordinaire', () => {
-    expect(willExceedBackupLimit({ documents: [doc(10_000_000)], clips: [] })).toBe(false)
-    expect(willExceedBackupLimit({ documents: [], clips: [] })).toBe(false)
+    expect(willExceedBackupLimit({ documents: [doc(10_000_000)], clips: [], strokes: [] })).toBe(false)
+    expect(willExceedBackupLimit({ documents: [], clips: [], strokes: [] })).toBe(false)
   })
 
   it('prévient avant d’encoder des PDF dont le base64 dépasserait le plafond d’import', () => {
     // 3 octets -> 4 caractères : 115 Mo donnent ~153 M caractères, au-delà de MAX_BACKUP_CHARS.
-    expect(willExceedBackupLimit({ documents: [doc(115_000_000)], clips: [] })).toBe(true)
+    expect(willExceedBackupLimit({ documents: [doc(115_000_000)], clips: [], strokes: [] })).toBe(true)
   })
 
   it('additionne les PDF', () => {
-    expect(willExceedBackupLimit({ documents: [doc(60_000_000), doc(60_000_000)], clips: [] })).toBe(true)
+    expect(willExceedBackupLimit({ documents: [doc(60_000_000), doc(60_000_000)], clips: [], strokes: [] })).toBe(true)
   })
 })
 
@@ -235,6 +299,7 @@ describe('parseBackup : valeurs impossibles ou démesurées (fichier retouché o
     ['deux compteurs de même identifiant', withTracker({ counters: [counter({}), counter({ name: 'autre' })] })],
     ['une grille démesurée', withTracker({ totalRows: 1_000_000_000, totalStitches: 1_000_000_000 })],
     ['deux repères de même identifiant', envelope({ projects: [{ ...full, markers: [...full.markers, ...full.markers] }] })],
+    ['un repère dont la couleur n’est pas une couleur hexadécimale (url(…) = requête réseau)', envelope({ projects: [{ ...full, markers: [{ ...(full.markers[0] as object), color: 'url(https://exemple.test/x)' }] }] })],
   ])('refuse %s', (_label, text) => {
     expect(failure(text)).toMatch(/Projet 1/)
   })
@@ -242,5 +307,72 @@ describe('parseBackup : valeurs impossibles ou démesurées (fichier retouché o
   it('refuse un PDF annonçant un nombre de pages démesuré', () => {
     const text = envelope({ documents: [{ ...patternDocument, data: toBase64(pdfBytes()), pageCount: 1_000_000 }] })
     expect(failure(text)).toMatch(/PDF 1/)
+  })
+})
+
+describe('patrons écrits : sections et projet sans grille', () => {
+  const written = createWrittenProject({
+    id: 'w1',
+    name: 'Pull Skratstillet',
+    sections: [
+      { id: 's1', name: 'Bas devant', rows: 20 },
+      { id: 's2', name: 'Corps', rows: 100 },
+    ],
+    now: 1000,
+  })
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+
+  it('relit un projet sans grille avec ses sections (rien n’est perdu à l’aller-retour)', () => {
+    const parsed = parseBackup(serializeBackup([written], 5000))
+    expect(parsed).toEqual({ ok: true, projects: [written], documents: [], clips: [], strokes: [] })
+  })
+
+  it('refuse des sections qui ne totalisent pas les rangs du projet', () => {
+    const bad = { ...written, tracker: { ...written.tracker, totalRows: 999 } }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+
+  it('refuse deux sections de même identifiant', () => {
+    const bad = { ...written, sections: [...(written.sections ?? []), ...(written.sections ?? [])] }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+
+  it.each([0, -1, 1.5, 10_001])('refuse une section de %s rangs', (rows) => {
+    const bad = { ...written, sections: [{ id: 's1', name: 'x', rows }] }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+})
+
+describe('grille repérée sur le PDF', () => {
+  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
+  const withGrid = setPageGrid(
+    createWrittenProject({ id: 'w1', name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }], now: 1000 }),
+    grid,
+    2000,
+  )
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+
+  it('relit la grille avec le projet (rien n’est perdu à l’aller-retour)', () => {
+    expect(parseBackup(serializeBackup([withGrid], 5000))).toEqual({ ok: true, projects: [withGrid], documents: [], clips: [], strokes: [] })
+  })
+
+  it.each([
+    ['un cadre hors de la page', { box: { ...grid.box, right: 1.5 } }],
+    ['un cadre à l’envers', { box: { ...grid.box, left: 0.95 } }],
+    ['zéro colonne', { columns: 0 }],
+    ['trop de rangs', { rows: 100_000 }],
+    ['sans PDF', { documentId: '' }],
+    ['une page 0', { page: 0 }],
+  ])('refuse %s', (_name, change) => {
+    const bad = { ...withGrid, pageGrid: { ...grid, ...change } }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
   })
 })

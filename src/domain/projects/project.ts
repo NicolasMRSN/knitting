@@ -5,6 +5,8 @@
  */
 import type { MagicMarker, Overrides } from '../charts'
 import { createTracker, type TrackerState } from '../counters'
+import type { PageGrid } from '../pagegrid'
+import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
 
@@ -16,6 +18,12 @@ export interface Project {
   readonly overrides: Overrides
   readonly showRunCounts: boolean
   readonly rowMode: RowMarkerMode
+  /** `false` pour un patron écrit, sans grille. Absent (projets antérieurs) = avec grille : voir `showsChart`. */
+  readonly hasChart?: boolean
+  /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
+  readonly sections?: readonly Section[]
+  /** Grille d'un diagramme repérée sur une page du PDF (patron écrit) : le suivi y surligne le rang et la colonne. */
+  readonly pageGrid?: PageGrid
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -59,6 +67,92 @@ export function createProject(params: {
   }
 }
 
+/** Total de rangs d'un patron écrit ; refuse ce que la création ou la sauvegarde ne saurait relire. */
+function checkedTotalRows(sections: readonly Section[]): number {
+  if (sections.length === 0) throw new RangeError('Un patron écrit a besoin d’au moins une section')
+  if (new Set(sections.map((section) => section.id)).size !== sections.length) {
+    throw new RangeError('Deux sections ont le même identifiant')
+  }
+  const totalRows = totalRowsOf(sections)
+  if (totalRows > MAX_TOTAL_ROWS) throw new RangeError(`Un patron ne dépasse pas ${MAX_TOTAL_ROWS} rangs au total`)
+  return totalRows
+}
+
+/**
+ * Patron écrit (sans grille) : un seul rang suivi sur la somme des rangs des sections. Un patron
+ * en texte n'a pas de colonnes : `totalStitches` vaut 1 pour rester dans les règles du moteur.
+ */
+export function createWrittenProject(params: {
+  id: string
+  name: string
+  sections: readonly Section[]
+  now: number
+}): Project {
+  const totalRows = checkedTotalRows(params.sections)
+  return {
+    ...createProject({
+      id: params.id,
+      name: params.name,
+      totalRows,
+      totalStitches: 1,
+      now: params.now,
+    }),
+    hasChart: false,
+    sections: params.sections,
+  }
+}
+
+const SEPARATOR = String.fromCharCode(0)
+const sectionsKey = (sections: readonly Section[]): string =>
+  sections.map((section) => [section.id, section.name, section.rows].join(SEPARATOR)).join(SEPARATOR + SEPARATOR)
+
+/**
+ * Modifie le nom et les sections d'un patron écrit. Le rang suivi est un numéro sur tout le patron : il ne
+ * bouge pas quand on change les sections (sauf s'il dépasse le nouveau total, alors le dernier rang). Les
+ * compteurs sont conservés. Même projet en retour quand rien ne change ; la date ne recule jamais.
+ */
+export function editWrittenProject(
+  project: Project,
+  changes: { readonly name: string; readonly sections: readonly Section[] },
+  now: number,
+): Project {
+  if (showsChart(project)) throw new RangeError('Seul un patron écrit a des sections')
+  const totalRows = checkedTotalRows(changes.sections)
+  const name = changes.name.trim() || project.name
+  const { tracker } = project
+  if (name === project.name && totalRows === tracker.totalRows && sectionsKey(changes.sections) === sectionsKey(project.sections ?? [])) {
+    return project
+  }
+  return {
+    ...project,
+    name,
+    sections: changes.sections,
+    tracker: { ...tracker, totalRows, row: Math.min(tracker.row, totalRows) },
+    updatedAt: Math.max(project.updatedAt, now),
+  }
+}
+
+/**
+ * Rattache (ou retire, avec `null`) la grille repérée sur le PDF d'un patron écrit. Le suivi prend alors
+ * autant de colonnes que la grille ; le rang, les compteurs et les sections ne changent pas.
+ */
+export function setPageGrid(project: Project, grid: PageGrid | null, now: number): Project {
+  if (showsChart(project)) throw new RangeError('Seul un patron écrit prend une grille repérée sur le PDF')
+  if (JSON.stringify(project.pageGrid ?? null) === JSON.stringify(grid)) return project
+  const { pageGrid: removed, ...rest } = project
+  void removed
+  const totalStitches = grid?.columns ?? 1
+  return {
+    ...rest,
+    ...(grid ? { pageGrid: grid } : {}),
+    tracker: { ...project.tracker, totalStitches, stitch: Math.min(project.tracker.stitch, totalStitches) },
+    updatedAt: Math.max(project.updatedAt, now),
+  }
+}
+
+/** Les projets créés avant les patrons écrits n'ont pas le champ : ils ont une grille. */
+export const showsChart = (project: Project): boolean => project.hasChart !== false
+
 /**
  * Applique un changement. Renvoie le même projet quand rien ne change : l'appelant n'a alors
  * rien à écrire. La date de modification ne recule jamais.
@@ -71,6 +165,11 @@ export function updateProject(project: Project, patch: ProjectPatch, now: number
   )
   if (!changed) return project
   return { ...project, ...cleaned, updatedAt: Math.max(project.updatedAt, now) }
+}
+
+/** Ouvrir un projet en fait le plus récent : c'est celui que l'on retrouve au prochain démarrage. */
+export function touchProject(project: Project, now: number): Project {
+  return now > project.updatedAt ? { ...project, updatedAt: now } : project
 }
 
 /** Fusion d'un fichier de sauvegarde : par projet, le dernier `updatedAt` gagne (ADR-0005). */

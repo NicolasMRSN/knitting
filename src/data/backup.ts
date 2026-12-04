@@ -1,6 +1,15 @@
 import { z } from 'zod'
-import { createClip, type Clip, type PatternDocument } from '../domain/documents'
-import type { Project } from '../domain/projects'
+import {
+  INK_COLORS,
+  MAX_STROKE_POINTS,
+  createClip,
+  createStroke,
+  type Clip,
+  type PatternDocument,
+  type Stroke,
+} from '../domain/documents'
+import { createPageGrid } from '../domain/pagegrid'
+import { totalRowsOf, type Project } from '../domain/projects'
 import { fromBase64, toBase64 } from './base64'
 
 /**
@@ -9,8 +18,8 @@ import { fromBase64, toBase64 } from './base64'
  * entièrement avant de toucher à la base (jamais de confiance aveugle).
  */
 export const BACKUP_FORMAT = 'knitting-backup'
-/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone. Les fichiers v1 restent importables. */
-export const BACKUP_VERSION = 2
+/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone ; v3 : + gribouillis. Les anciens fichiers restent importables. */
+export const BACKUP_VERSION = 3
 /**
  * Garde-fou : l'état seul pèse quelques dizaines de Ko, mais les PDF y sont en base64 (+33 %) et
  * se comptent en Mo. Au-delà, le fichier n'est certainement pas une sauvegarde (ou le téléphone
@@ -26,6 +35,10 @@ const positiveInt = z.int().min(1)
 const MAX_DIMENSION = 10_000
 const dimension = z.int().min(1).max(MAX_DIMENSION)
 const MAX_PAGES = 10_000
+/** Un fichier retouché pourrait en porter des centaines de milliers : la page les filtre à chaque rendu. */
+const MAX_STROKES = 50_000
+/** Une couleur est affichée telle quelle en CSS : seule une valeur hexadécimale est acceptée (pas de `url(…)`, qui ferait une requête réseau). */
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{3,8}$/)
 // Un compteur créé avant le premier rang a startRow = 0 (makeManualCounter par défaut) : on l'accepte.
 const counterBase = { id: z.string().min(1), name: z.string(), startRow: z.int().min(0) }
 
@@ -52,19 +65,55 @@ const trackerSchema = z
     path: ['row'],
   })
 
+const sectionSchema = z.object({ id: z.string().min(1), name: z.string(), rows: dimension })
+
+const unit = z.number().min(0).max(1)
+/** Le cadre et les comptes suivent les règles du domaine (une seule définition de « grille valide »). */
+const pageGridSchema = z
+  .object({
+    documentId: z.string().min(1),
+    page: z.int().min(1).max(MAX_PAGES),
+    box: z.object({ left: unit, top: unit, right: unit, bottom: unit }),
+    columns: z.int(),
+    rows: z.int(),
+  })
+  .refine(
+    (grid) => {
+      try {
+        createPageGrid(grid)
+        return true
+      } catch {
+        return false
+      }
+    },
+    { message: 'la grille du PDF est invalide' },
+  )
+
 const projectSchema = z
   .object({
     id: z.string().min(1),
     name: z.string(),
     tracker: trackerSchema,
-    markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: z.string(), symbolId: z.string() })),
+    markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: hexColor, symbolId: z.string() })),
     overrides: z.record(z.string(), z.string().nullable()),
     showRunCounts: z.boolean(),
     rowMode: z.enum(['band', 'inverted', 'off']),
+    // Absents des projets enregistrés avant les patrons écrits : le projet a alors une grille.
+    hasChart: z.boolean().exactOptional(),
+    sections: z.array(sectionSchema).exactOptional(),
+    pageGrid: pageGridSchema.exactOptional(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })
   .refine((project) => hasUniqueIds(project.markers), { message: 'deux repères ont le même identifiant', path: ['markers'] })
+  .refine((project) => hasUniqueIds(project.sections ?? []), {
+    message: 'deux sections ont le même identifiant',
+    path: ['sections'],
+  })
+  .refine((project) => !project.sections?.length || totalRowsOf(project.sections) === project.tracker.totalRows, {
+    message: 'les sections ne totalisent pas les rangs du projet',
+    path: ['sections'],
+  })
 
 /** Un nom de fichier fait au plus 255 caractères : au-delà, le fichier a été retouché. */
 const MAX_DOCUMENT_NAME = 255
@@ -87,13 +136,25 @@ const clipSchema = z.object({
   createdAt: z.number(),
 })
 
-// PDF et captures sont optionnels : une sauvegarde v1 n'en a pas.
+const strokeSchema = z.object({
+  id: z.string().min(1),
+  documentId: z.string().min(1),
+  page: positiveInt,
+  kind: z.enum(['pen', 'highlighter']),
+  size: z.enum(['fine', 'medium', 'thick']),
+  color: z.enum(INK_COLORS),
+  points: z.array(z.object({ x: z.number(), y: z.number() })).min(1).max(MAX_STROKE_POINTS),
+  createdAt: z.number(),
+})
+
+// PDF, captures et traits sont optionnels : une sauvegarde v1 n'a ni PDF ni captures, une v2 n'a pas de traits.
 const headerSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   version: positiveInt,
   projects: z.array(z.unknown()),
   documents: z.array(z.unknown()).exactOptional(),
   clips: z.array(z.unknown()).exactOptional(),
+  strokes: z.array(z.unknown()).exactOptional(),
 })
 
 /** Un PDF avec ses octets d'origine (le dépôt les garde à part des métadonnées). */
@@ -102,13 +163,14 @@ export interface BackupDocument {
   readonly data: ArrayBuffer
 }
 
-/** Ce qui s'ajoute à l'état des projets : les PDF du patron et leurs captures de zone. */
+/** Ce qui s'ajoute à l'état des projets : les PDF du patron, leurs captures de zone et leurs gribouillis. */
 export interface BackupAttachments {
   readonly documents: readonly BackupDocument[]
   readonly clips: readonly Clip[]
+  readonly strokes: readonly Stroke[]
 }
 
-export const NO_ATTACHMENTS: BackupAttachments = { documents: [], clips: [] }
+export const NO_ATTACHMENTS: BackupAttachments = { documents: [], clips: [], strokes: [] }
 
 export type ParsedBackup =
   | {
@@ -116,6 +178,7 @@ export type ParsedBackup =
       readonly projects: Project[]
       readonly documents: BackupDocument[]
       readonly clips: Clip[]
+      readonly strokes: Stroke[]
     }
   | { readonly ok: false; readonly error: string }
 
@@ -135,7 +198,7 @@ export function serializeBackup(
 ): string {
   const documents = attachments.documents.map(({ document, data }) => ({ ...document, data: toBase64(data) }))
   return JSON.stringify(
-    { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, projects, documents, clips: attachments.clips },
+    { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, projects, documents, clips: attachments.clips, strokes: attachments.strokes },
     null,
     2,
   )
@@ -212,6 +275,27 @@ function parseClips(candidates: readonly unknown[], documents: readonly BackupDo
   return { ok: true, items }
 }
 
+function parseStrokes(candidates: readonly unknown[], documents: readonly BackupDocument[]): Section<Stroke> {
+  if (candidates.length > MAX_STROKES) return { ok: false, error: 'Trop de traits dans la sauvegarde.' }
+  const pageCounts = new Map(documents.map(({ document }) => [document.id, document.pageCount]))
+  const items: Stroke[] = []
+  const seen = new Set<string>()
+  for (const [index, candidate] of candidates.entries()) {
+    const label = `Trait ${index + 1}`
+    const parsed = strokeSchema.safeParse(candidate)
+    if (!parsed.success) return { ok: false, error: `${label} invalide${describeIssue(parsed.error)}` }
+    const raw = parsed.data
+    if (seen.has(raw.id)) return { ok: false, error: `Identifiant de trait en double : ${raw.id}.` }
+    const pageCount = pageCounts.get(raw.documentId)
+    if (pageCount === undefined) return { ok: false, error: `${label} invalide : son PDF n'est pas dans la sauvegarde.` }
+    if (raw.page > pageCount) return { ok: false, error: `${label} invalide : page ${raw.page} absente du PDF.` }
+    // Même règle que le dessin : points ramenés dans la page, élagués et plafonnés.
+    items.push(createStroke({ ...raw, now: raw.createdAt }))
+    seen.add(raw.id)
+  }
+  return { ok: true, items }
+}
+
 export function parseBackup(text: string): ParsedBackup {
   if (text.length > MAX_BACKUP_CHARS) return fail(BACKUP_TOO_LARGE)
 
@@ -234,5 +318,7 @@ export function parseBackup(text: string): ParsedBackup {
   if (!documents.ok) return fail(documents.error)
   const clips = parseClips(header.data.clips ?? [], documents.items)
   if (!clips.ok) return fail(clips.error)
-  return { ok: true, projects: projects.items, documents: documents.items, clips: clips.items }
+  const strokes = parseStrokes(header.data.strokes ?? [], documents.items)
+  if (!strokes.ok) return fail(strokes.error)
+  return { ok: true, projects: projects.items, documents: documents.items, clips: clips.items, strokes: strokes.items }
 }

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import type { ProjectRepository, RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, setPageGrid, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -12,11 +12,13 @@ import { NewCounterSheet } from '../counters/NewCounterSheet'
 import { ReminderBanner } from '../counters/ReminderBanner'
 import { MagicPanel } from '../magic/MagicPanel'
 import { useMagicEditor } from '../magic/useMagicEditor'
-import { NotesPane } from '../pdf-viewer/NotesPane'
+import { NotesPane, type NotesGrid } from '../pdf-viewer/NotesPane'
 import { PageStrip } from '../pdf-viewer/PageStrip'
 import type { PdfEngine } from '../pdf-viewer/pdfEngine'
 import { useClips } from '../pdf-viewer/useClips'
+import { useStrokes } from '../pdf-viewer/useStrokes'
 import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
+import { EditProjectSheet } from '../projects/EditProjectSheet'
 import { useProject } from './useProject'
 
 const NEXT_MODE: Record<RowMarkerMode, RowMarkerMode> = { band: 'inverted', inverted: 'off', off: 'band' }
@@ -26,17 +28,26 @@ const MODE_ICON: Record<RowMarkerMode, string> = { band: '◐', inverted: '◑',
 const NO_MARKERS: readonly MagicMarker[] = []
 const NO_OVERRIDES: Overrides = {}
 
-type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | null
+type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'project' } | null
 
 interface TrackerProps {
   readonly repository: ProjectRepository
   readonly documentRepository: DocumentRepository
   readonly pdfEngine: PdfEngine
+  /** Projet à ouvrir ; absent ou introuvable : le plus récent. */
+  readonly projectId?: string | undefined
+  /** Le projet affiché est connu (chargé ou créé) : la liste des projets sait lequel est ouvert. */
+  readonly onProjectLoaded?: (id: string) => void
+  readonly onShowProjects?: () => void
 }
 
 /** Suivi : rang −/＋, grille zoomable avec marqueur de rang et colonne. Tout est enregistré à chaque tap. */
-export function Tracker({ repository, documentRepository, pdfEngine }: TrackerProps) {
-  const { project, saveError, dispatch, patch, replace } = useProject(repository, createDemoProject)
+export function Tracker({ repository, documentRepository, pdfEngine, projectId, onProjectLoaded, onShowProjects }: TrackerProps) {
+  const { project, saveError, dispatch, patch, change, replace } = useProject(repository, createDemoProject, undefined, projectId)
+  const loadedId = project?.id
+  useEffect(() => {
+    if (loadedId !== undefined) onProjectLoaded?.(loadedId)
+  }, [loadedId, onProjectLoaded])
   const [sheet, setSheet] = useState<SheetState>(null)
   // Rappels acquittés : un état d'écran, sans intérêt une fois le rang passé (donc pas enregistré).
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -56,6 +67,7 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
   const [notesSize, setNotesSize] = useState<NotesSize>('small')
   // Captures de zone du PDF affiché ; la capture regardée remplace la page dans les notes (état d'écran).
   const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
+  const ink = useStrokes({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
   const [activeClipId, setActiveClipId] = useState<string | null>(null)
 
   if (!project) {
@@ -67,6 +79,18 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
   }
 
   const { tracker, rowMode } = project
+  const hasChart = showsChart(project)
+  // Patron écrit : où l'on en est dans sa section (le rang suivi reste un seul, sur tout le patron).
+  const position = hasChart ? undefined : locateSection(project.sections ?? [], tracker.row)
+  const where = position ? `rang ${position.rowInSection} sur ${position.section.rows}` : ''
+  // Patron écrit : la grille du diagramme repérée sur le PDF ; le suivi y surligne le rang et la colonne.
+  const pageGrid: NotesGrid = {
+    current: project.pageGrid,
+    row: tracker.row,
+    stitch: tracker.stitch,
+    onStitch: (stitch) => dispatch({ type: 'SET_COLUMN', stitch }),
+    onChange: (grid) => change((current, at) => setPageGrid(current, grid, at)),
+  }
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
@@ -84,43 +108,65 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
         {/* Région vivante toujours présente : le changement de texte est annoncé, pas l'insertion. */}
         <p role="status" aria-label="Position dans le patron" className="visually-hidden">
           Rang {tracker.row} sur {tracker.totalRows}
+          {position && `, ${position.section.name}, ${where}`}
         </p>
-        <button
-          type="button"
-          className="mode-button"
-          aria-pressed={magicOpen}
-          aria-label="Marqueurs magiques"
-          onClick={() => setMagicOpen(!magicOpen)}
-        >
-          🪄
-        </button>
-        <button
-          type="button"
-          className="mode-button"
-          aria-label={`Marqueur de rang : ${MODE_LABEL[rowMode].toLowerCase()}. Changer de mode`}
-          onClick={() => patch({ rowMode: NEXT_MODE[rowMode] })}
-        >
-          {MODE_ICON[rowMode]} {MODE_LABEL[rowMode]}
-        </button>
+        {hasChart && (
+          <>
+            <button
+              type="button"
+              className="mode-button"
+              aria-pressed={magicOpen}
+              aria-label="Marqueurs magiques"
+              onClick={() => setMagicOpen(!magicOpen)}
+            >
+              🪄
+            </button>
+            <button
+              type="button"
+              className="mode-button"
+              aria-label={`Marqueur de rang : ${MODE_LABEL[rowMode].toLowerCase()}. Changer de mode`}
+              onClick={() => patch({ rowMode: NEXT_MODE[rowMode] })}
+            >
+              {MODE_ICON[rowMode]} {MODE_LABEL[rowMode]}
+            </button>
+          </>
+        )}
+        {!hasChart && (
+          <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
+            ✎
+          </button>
+        )}
+        {onShowProjects && (
+          <button type="button" className="mode-button" aria-label="Mes projets" onClick={onShowProjects}>
+            ☰
+          </button>
+        )}
       </header>
+      {position && (
+        <p className="section-line">
+          <b>{position.section.name}</b> <small>{where}</small>
+        </p>
+      )}
       {saveError && (
         <p role="alert" className="save-error">
           {saveError}
         </p>
       )}
       {!magicOpen && pdf.handle && <PageStrip handle={pdf.handle} page={pdfPage} onPage={goToPage} />}
-      <ChartView
-        chart={DEMO_CHART}
-        markers={project.markers}
-        overrides={project.overrides}
-        showRunCounts={project.showRunCounts}
-        row={tracker.row}
-        stitch={tracker.stitch}
-        mode={rowMode}
-        onSelectColumn={(stitch) => dispatch({ type: 'SET_COLUMN', stitch })}
-        onTapCell={magicOpen ? magic.tapCell : undefined}
-        sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
-      />
+      {hasChart && (
+        <ChartView
+          chart={DEMO_CHART}
+          markers={project.markers}
+          overrides={project.overrides}
+          showRunCounts={project.showRunCounts}
+          row={tracker.row}
+          stitch={tracker.stitch}
+          mode={rowMode}
+          onSelectColumn={(stitch) => dispatch({ type: 'SET_COLUMN', stitch })}
+          onTapCell={magicOpen ? magic.tapCell : undefined}
+          sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
+        />
+      )}
       {!magicOpen && (
         <NotesPane
           documents={pdf.documents}
@@ -131,11 +177,14 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
           page={pdfPage}
           size={notesSize}
           clips={clips}
+          ink={ink}
           activeClipId={activeClipId}
           onSelectClip={setActiveClipId}
           onSelect={pdf.select}
           onAdd={(file) => void pdf.addFile(file)}
           onSize={setNotesSize}
+          fill={!hasChart}
+          {...(hasChart ? {} : { grid: pageGrid })}
         />
       )}
       {magicOpen && (
@@ -159,7 +208,12 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
           <button type="button" aria-label="Rang précédent" onClick={() => dispatch({ type: 'PREV_ROW' })} disabled={tracker.row <= 1}>
             −
           </button>
-          <button type="button" className="primary" onClick={() => dispatch({ type: 'NEXT_ROW' })} disabled={tracker.row >= tracker.totalRows}>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => dispatch({ type: 'NEXT_ROW' })}
+            disabled={tracker.row >= tracker.totalRows}
+          >
             Rang suivant ＋
           </button>
         </div>
@@ -188,6 +242,13 @@ export function Tracker({ repository, documentRepository, pdfEngine }: TrackerPr
             dispatch({ type: 'ADD_COUNTER', counter })
             closeSheet()
           }}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet?.kind === 'project' && !hasChart && (
+        <EditProjectSheet
+          project={project}
+          onSave={(changes) => change((current, at) => editWrittenProject(current, changes, at))}
           onClose={closeSheet}
         />
       )}

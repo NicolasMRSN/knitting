@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette — Gribouiller sur le PDF</title>
+<style>
+  :root { --bg:#faf6f0; --surface:#fff; --ink:#26222b; --line:#e3dcd2; --primary:#2f5d62; --accent:#d9663f; font-family: system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color:var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#ece6dc; padding:20px; }
+  h1.page { font-size:1rem; margin:0 0 4px; }
+  p.lead, p.note { margin:0 0 16px; font-size:.85rem; color:#4a4453; max-width:760px; }
+  .row { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+  .col { display:grid; gap:6px; }
+  .phone { width:360px; height:640px; background:var(--bg); border-radius:22px; border:2px solid #cbbfae; padding:12px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  h1 { font-size:1.4rem; margin:0; }
+  small { color:#645d6e; font-size:.8rem; }
+  .notes { flex:1; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#e4ded5; }
+  .head { display:flex; align-items:center; gap:2px; min-height:40px; padding:0 2px 0 4px; background:#f6f1ea; border-bottom:1px solid var(--line); font-weight:700; color:var(--primary); font-size:.9rem; }
+  .head .chip { padding:6px 10px; border-radius:16px; background:var(--primary); color:#fff; font-size:.8rem; }
+  .head .sp { flex:1; }
+  .head span.b { min-width:40px; text-align:center; }
+  .ink { flex-wrap:wrap; padding:0 2px 2px; }
+  .ink .g { display:flex; gap:2px; }
+  .ink .b { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:10px; border:2px solid transparent; font-size:1.1rem; color:var(--ink); }
+  .ink .b.on { border-color:var(--primary); background:#fff; }
+  .ink .colors { flex-basis:100%; order:2; }
+  .ink .sw { width:22px; height:22px; border-radius:50%; border:1px solid rgba(0,0,0,.35); }
+  .ink .done { margin-left:auto; color:var(--primary); font-weight:700; }
+  .page-area { position:relative; flex:1; background:#fff; margin:0; overflow:hidden; font-size:.78rem; line-height:1.4; padding:14px; color:#4a4453; }
+  .page-area svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .actions { display:grid; grid-template-columns:56px 1fr; gap:8px; }
+  .actions div { min-height:48px; border-radius:12px; border:1px solid var(--line); background:#fff; display:grid; place-items:center; font-weight:700; }
+  .actions .p { background:var(--primary); color:#fff; border-color:var(--primary); }
+  .zoom { position:absolute; right:4px; bottom:4px; display:flex; gap:4px; }
+  .zoom i { width:40px; height:40px; border-radius:10px; border:1px solid rgba(0,0,0,.2); background:rgba(255,255,255,.85); display:grid; place-items:center; font-style:normal; font-weight:700; }
+</style>
+</head>
+<body>
+<h1 class="page">Maquette — gribouiller sur le PDF</h1>
+<p class="lead">À gauche, le suivi d'un patron écrit : le crayon ✏️ de l'en-tête des notes lance le dessin. À droite, le mode dessin : les outils remplacent les pastilles et prennent deux rangées (outils, épaisseur, annuler, tout effacer, ✓ terminer ; puis les cinq couleurs). Un doigt trace, un deuxième doigt pince pour zoomer, les boutons −/＋ restent là.</p>
+<div class="row">
+
+  <div class="col">
+    <b>1 · Suivi d'un patron écrit</b>
+    <div class="phone">
+      <h1>Rang 1 <small>/ 120</small></h1>
+      <div class="notes">
+        <div class="head"><span class="chip">📄 Page 1</span><span class="sp"></span><span class="b">＋ PDF</span><span class="b">✏️</span><span class="b">＋ Zone</span></div>
+        <div class="page-area">Corps : rang 1 — tricoter 40 mailles. <b>Pattern rnd</b> : [k1 tbl, p1] 5 fois, p jusqu'au marqueur…<div class="zoom"><i>−</i><i>＋</i></div></div>
+      </div>
+      <div class="actions"><div>−</div><div class="p">Rang suivant ＋</div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>2 · Mode dessin</b>
+    <div class="phone">
+      <h1>Rang 1 <small>/ 120</small></h1>
+      <div class="notes">
+        <div class="head ink">
+          <div class="g"><span class="b on">✏️</span><span class="b">🖍</span><span class="b">⌫</span></div>
+          <span class="b"><i style="width:8px;height:8px;border-radius:50%;background:var(--ink);display:block"></i></span>
+          <span class="b">↶</span><span class="b">🗑</span>
+          <span class="b done">✓</span>
+          <div class="g colors"><span class="b"><i class="sw" style="background:#26222b"></i></span><span class="b on"><i class="sw" style="background:#d3334f"></i></span><span class="b"><i class="sw" style="background:#2b6cb0"></i></span><span class="b"><i class="sw" style="background:#2f7d4f"></i></span><span class="b"><i class="sw" style="background:#f2b705"></i></span></div>
+        </div>
+        <div class="page-area">Corps : rang 1 — tricoter 40 mailles. <b>Pattern rnd</b> : [k1 tbl, p1] 5 fois, p jusqu'au marqueur…
+          <svg viewBox="0 0 330 380"><path d="M20 70 C90 90 180 55 300 75" stroke="#d3334f" stroke-width="2.2" fill="none" stroke-linecap="round"/><ellipse cx="120" cy="34" rx="62" ry="14" stroke="#2b6cb0" stroke-width="2.2" fill="none"/><rect x="14" y="108" width="300" height="20" fill="#f2b705" opacity=".35" rx="6"/></svg>
+          <div class="zoom"><i>−</i><i>＋</i></div></div>
+      </div>
+      <div class="actions"><div>−</div><div class="p">Rang suivant ＋</div></div>
+    </div>
+  </div>
+</div>
+<p class="note" style="margin-top:14px">Gomme au trait : un appui ou un glissé efface les traits touchés. « Tout effacer sur cette page » demande deux appuis (le bouton devient « Sûr ? »). Les traits sont enregistrés à chaque relâchement du doigt et suivent le zoom.</p>
+</body>
+</html>

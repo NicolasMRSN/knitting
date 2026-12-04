@@ -46,3 +46,8 @@ Résolution de conflits : par projet, dernier `updatedAt` gagnant pour les champ
 
 ### Risks
 - Utilisateurs qui oublient d'exporter : rappel périodique et indicateur « dernière sauvegarde ».
+
+## Implementation notes
+
+- **Couche Dropbox, sans écran (2026-12-04)** : `SyncProvider` (`list`, `upload`, `download`) et `SyncError` sont déclarés dans `src/domain/sync/` ; les noms de fichier sont contrôlés (`checkRemoteName`). `src/features/dropbox/` implémente OAuth 2 PKCE (challenge S256, contrôle de `state`, jeton de rafraîchissement, un seul rafraîchissement à la fois) et le fournisseur Dropbox (liste paginée, dépôt avec remplacement, téléchargement). Aucune clé d'application n'est versionnée. L'écran de connexion reste à faire (maquette d'abord, ADR-0008), ainsi qu'un test avec une vraie application Dropbox.
+- La sauvegarde JSON manuelle reste le filet de sécurité principal.

@@ -43,3 +43,8 @@ On demande `navigator.storage.persist()` au premier import de PDF.
 
 ### Risks
 - Perte de données sur iOS : `persist()`, rappel d'export périodique, tests de migration.
+
+## Implementation notes
+
+- **Schéma v5 (2026-12-04)** : les octets des PDF vivent dans une table à part, `documentData` (`{ id, data }`), et non plus dans la ligne `documents`. Lister les PDF d'un projet ne charge donc plus leurs données ; l'ajout est transactionnel (octets puis métadonnées), pour ne jamais laisser une ligne sans fichier. La migration v4 → v5 déplace les octets une ligne à la fois et est testée avec `fake-indexeddb`.
+- `Project.reading` (PDF, page, capture regardés) est enregistré dans le projet et validé par la sauvegarde JSON v3.

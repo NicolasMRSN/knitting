@@ -34,8 +34,9 @@ src/
   data/          Dexie (schéma, migrations, repositories), import/export JSON
   features/      une feature = un dossier (tracker, counters, pdf-viewer, annotations, ravelry, tools…)
   ui/            composants génériques accessibles + design tokens
-  workers/       détection de grilles, rendu lourd
-server/          proxy Ravelry (secrets serveur uniquement)
+  workers/       détection de grilles (Web Worker, repli sur le fil principal)
+server/          proxy Ravelry (secrets serveur uniquement), gestionnaire pur testé
+e2e/             tests Playwright (suivi, patron écrit, détection de grille, hors ligne)
 docs/adr/        décisions d'architecture
 docs/mockups/    maquettes HTML (playground ui-canvas)
 ```
@@ -57,9 +58,9 @@ Règle de dépendance : `ui` → `features` → `domain` ; `data` implémente de
 ## Commandes
 
 ```
-npm run dev            # serveur de dev Vite (le proxy Ravelry arrivera avec server/)
+npm run dev            # serveur de dev Vite (le proxy Ravelry vit dans server/, voir server/README.md)
 npm test               # Vitest (unitaires + composants) ; npm run test:coverage pour la couverture
-npm run test:e2e       # Playwright (à venir)
+npm run test:e2e       # Playwright sur le build (Chrome du poste) : suivi, patron écrit + PDF, hors ligne
 npm run lint && npm run typecheck && npm run build
 ```
 

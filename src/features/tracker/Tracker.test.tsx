@@ -360,6 +360,61 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
     expect(screen.getByRole('button', { name: 'Modifier le projet' })).toHaveFocus()
   })
 
+  describe('grille repérée sur le PDF', () => {
+    const pdf = new File([fakePdfBytes(3)], 'pull.pdf', { type: 'application/pdf' })
+
+    async function openWithPdf(row = 1) {
+      const opened = await openWritten(row)
+      await opened.user.upload(screen.getByLabelText('Ajouter un PDF'), pdf)
+      await screen.findByRole('img', { name: /de pull/ }, { timeout: SLOW_RENDER })
+      return opened
+    }
+
+    // Sous jsdom la page n'a pas de canvas : rien n'est détecté, on règle donc à la main (le chemin de repli).
+    async function addGrid(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: 'Ajouter une grille à cette page' }))
+      await user.click(await screen.findByRole('button', { name: 'Utiliser cette grille' }))
+    }
+
+    it('ajoute la grille du diagramme : le suivi prend ses colonnes, tout est enregistré', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      expect(await screen.findByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 1 / 10')
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved?.pageGrid).toMatchObject({ page: 1, columns: 10, rows: 8 })
+        expect(saved?.tracker.totalStitches).toBe(10)
+      })
+    })
+
+    it('avance la colonne avec les boutons, et la retient', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      await user.click(await screen.findByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
+      await user.click(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
+      expect(screen.getByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 3 / 10')
+      await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.stitch).toBe(3))
+    })
+
+    it('retire la grille : le suivi n’a plus qu’une colonne', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      await user.click(await screen.findByRole('button', { name: 'Régler la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Retirer la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer la grille' }))
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved).not.toHaveProperty('pageGrid')
+        expect(saved?.tracker.totalStitches).toBe(1)
+      })
+    })
+
+    it('ne propose pas de grille avant d’avoir un PDF', async () => {
+      await openWritten()
+      expect(screen.getByRole('button', { name: 'Ajouter une grille à cette page' })).toBeDisabled()
+    })
+  })
+
   it('garde les compteurs et la zone du PDF', async () => {
     await openWritten()
     expect(screen.getByRole('region', { name: 'Compteurs' })).toBeInTheDocument()

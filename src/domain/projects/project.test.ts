@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createProject, createWrittenProject, editWrittenProject, mergeProjects, showsChart, touchProject, updateProject, type Project } from './project'
+import { createPageGrid } from '../pagegrid'
+import { createProject, createWrittenProject, editWrittenProject, mergeProjects, setPageGrid, showsChart, touchProject, updateProject, type Project } from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -216,6 +217,54 @@ describe('editWrittenProject (modifier un patron écrit)', () => {
 
   it('refuse un projet avec grille : ses rangs viennent de la grille, pas de sections', () => {
     expect(() => editWrittenProject(make(), { name: 'x', sections }, 2000)).toThrow(RangeError)
+  })
+})
+
+describe('setPageGrid (grille repérée sur le PDF)', () => {
+  const sections = [{ id: 's1', name: 'Tout', rows: 120 }]
+  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
+  const written = () => createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+
+  it('rattache la grille au projet et donne au suivi autant de colonnes qu’elle en a', () => {
+    const project = setPageGrid(written(), grid, 5000)
+    expect(project.pageGrid).toEqual(grid)
+    expect(project.tracker).toMatchObject({ totalStitches: 10, stitch: 1, row: 1 })
+    expect(project.updatedAt).toBe(5000)
+  })
+
+  it('ramène la colonne marquée quand la grille a moins de colonnes', () => {
+    const base = setPageGrid(written(), grid, 2000)
+    const marked = { ...base, tracker: { ...base.tracker, stitch: 9 } }
+    const narrower = createPageGrid({ ...grid, columns: 4 })
+    expect(setPageGrid(marked, narrower, 3000).tracker).toMatchObject({ totalStitches: 4, stitch: 4 })
+  })
+
+  it('retire la grille : une seule colonne, comme avant', () => {
+    const withGrid = setPageGrid(written(), grid, 2000)
+    const removed = setPageGrid(withGrid, null, 3000)
+    expect(removed).not.toHaveProperty('pageGrid')
+    expect(removed.tracker).toMatchObject({ totalStitches: 1, stitch: 1 })
+  })
+
+  it('rend le même projet quand rien ne change', () => {
+    const project = written()
+    expect(setPageGrid(project, null, 5000)).toBe(project)
+    const withGrid = setPageGrid(project, grid, 5000)
+    expect(setPageGrid(withGrid, { ...grid }, 6000)).toBe(withGrid)
+  })
+
+  it('garde le rang, les compteurs et les sections, et ne recule jamais la date', () => {
+    const base = written()
+    const counter = { id: 'c1', kind: 'manual' as const, name: 'Torsades', startRow: 1, value: 2 }
+    const project = { ...base, updatedAt: 9000, tracker: { ...base.tracker, row: 33, counters: [counter] } }
+    const edited = setPageGrid(project, grid, 5000)
+    expect(edited.tracker).toMatchObject({ row: 33, counters: [counter] })
+    expect(edited.sections).toEqual(sections)
+    expect(edited.updatedAt).toBe(9000)
+  })
+
+  it('refuse un projet avec grille : il a déjà la sienne', () => {
+    expect(() => setPageGrid(make(), grid, 2000)).toThrow(RangeError)
   })
 })
 

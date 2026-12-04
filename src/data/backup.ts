@@ -8,6 +8,7 @@ import {
   type PatternDocument,
   type Stroke,
 } from '../domain/documents'
+import { createPageGrid } from '../domain/pagegrid'
 import { totalRowsOf, type Project } from '../domain/projects'
 import { fromBase64, toBase64 } from './base64'
 
@@ -66,6 +67,28 @@ const trackerSchema = z
 
 const sectionSchema = z.object({ id: z.string().min(1), name: z.string(), rows: dimension })
 
+const unit = z.number().min(0).max(1)
+/** Le cadre et les comptes suivent les règles du domaine (une seule définition de « grille valide »). */
+const pageGridSchema = z
+  .object({
+    documentId: z.string().min(1),
+    page: z.int().min(1).max(MAX_PAGES),
+    box: z.object({ left: unit, top: unit, right: unit, bottom: unit }),
+    columns: z.int(),
+    rows: z.int(),
+  })
+  .refine(
+    (grid) => {
+      try {
+        createPageGrid(grid)
+        return true
+      } catch {
+        return false
+      }
+    },
+    { message: 'la grille du PDF est invalide' },
+  )
+
 const projectSchema = z
   .object({
     id: z.string().min(1),
@@ -78,6 +101,7 @@ const projectSchema = z
     // Absents des projets enregistrés avant les patrons écrits : le projet a alors une grille.
     hasChart: z.boolean().exactOptional(),
     sections: z.array(sectionSchema).exactOptional(),
+    pageGrid: pageGridSchema.exactOptional(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })

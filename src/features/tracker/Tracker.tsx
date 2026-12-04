@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { editWrittenProject, locateSection, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, setPageGrid, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -12,7 +12,7 @@ import { NewCounterSheet } from '../counters/NewCounterSheet'
 import { ReminderBanner } from '../counters/ReminderBanner'
 import { MagicPanel } from '../magic/MagicPanel'
 import { useMagicEditor } from '../magic/useMagicEditor'
-import { NotesPane } from '../pdf-viewer/NotesPane'
+import { NotesPane, type NotesGrid } from '../pdf-viewer/NotesPane'
 import { PageStrip } from '../pdf-viewer/PageStrip'
 import type { PdfEngine } from '../pdf-viewer/pdfEngine'
 import { useClips } from '../pdf-viewer/useClips'
@@ -83,6 +83,14 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // Patron écrit : où l'on en est dans sa section (le rang suivi reste un seul, sur tout le patron).
   const position = hasChart ? undefined : locateSection(project.sections ?? [], tracker.row)
   const where = position ? `rang ${position.rowInSection} sur ${position.section.rows}` : ''
+  // Patron écrit : la grille du diagramme repérée sur le PDF ; le suivi y surligne le rang et la colonne.
+  const pageGrid: NotesGrid = {
+    current: project.pageGrid,
+    row: tracker.row,
+    stitch: tracker.stitch,
+    onStitch: (stitch) => dispatch({ type: 'SET_COLUMN', stitch }),
+    onChange: (grid) => change((current, at) => setPageGrid(current, grid, at)),
+  }
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
@@ -176,6 +184,7 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onAdd={(file) => void pdf.addFile(file)}
           onSize={setNotesSize}
           fill={!hasChart}
+          {...(hasChart ? {} : { grid: pageGrid })}
         />
       )}
       {magicOpen && (

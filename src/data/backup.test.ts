@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, PatternDocument, Stroke } from '../domain/documents'
-import { createProject, createWrittenProject, type Project } from '../domain/projects'
+import { createPageGrid } from '../domain/pagegrid'
+import { createProject, createWrittenProject, setPageGrid, type Project } from '../domain/projects'
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
@@ -342,6 +343,36 @@ describe('patrons écrits : sections et projet sans grille', () => {
 
   it.each([0, -1, 1.5, 10_001])('refuse une section de %s rangs', (rows) => {
     const bad = { ...written, sections: [{ id: 's1', name: 'x', rows }] }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+})
+
+describe('grille repérée sur le PDF', () => {
+  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
+  const withGrid = setPageGrid(
+    createWrittenProject({ id: 'w1', name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }], now: 1000 }),
+    grid,
+    2000,
+  )
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+
+  it('relit la grille avec le projet (rien n’est perdu à l’aller-retour)', () => {
+    expect(parseBackup(serializeBackup([withGrid], 5000))).toEqual({ ok: true, projects: [withGrid], documents: [], clips: [], strokes: [] })
+  })
+
+  it.each([
+    ['un cadre hors de la page', { box: { ...grid.box, right: 1.5 } }],
+    ['un cadre à l’envers', { box: { ...grid.box, left: 0.95 } }],
+    ['zéro colonne', { columns: 0 }],
+    ['trop de rangs', { rows: 100_000 }],
+    ['sans PDF', { documentId: '' }],
+    ['une page 0', { page: 0 }],
+  ])('refuse %s', (_name, change) => {
+    const bad = { ...withGrid, pageGrid: { ...grid, ...change } }
     expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
   })
 })

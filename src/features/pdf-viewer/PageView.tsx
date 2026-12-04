@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { beginPinch, clampView, panBy, pinchView, zoomAt, type PinchStart, type Point, type Size, type View } from '../../domain/charts'
 import {
   FULL_PAGE,
@@ -50,6 +50,8 @@ interface PageViewProps {
   readonly onStroke?: (points: readonly InkPoint[]) => void
   /** La gomme a touché ce trait. */
   readonly onErase?: (id: string) => void
+  /** Calque posé sur la page, dans son repère (la grille repérée). Il suit le zoom ; `--page-scale` donne l'échelle pour garder de quoi attraper. */
+  readonly overlay?: ReactNode
 }
 
 /**
@@ -57,7 +59,7 @@ interface PageViewProps {
  * déplacement), comme la grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts et boutons −/＋ ;
  * jamais un geste seul. Le parent change de `key` à chaque page ou capture : la vue repart à la largeur.
  */
-export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes = [], ink = null, onStroke, onErase }: PageViewProps) {
+export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes = [], ink = null, onStroke, onErase, overlay }: PageViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pointers = useRef(new Map<number, Point>())
@@ -234,7 +236,8 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
           width: frame.geometry.cellWidth,
           height: frame.geometry.cellHeight,
           transform: `translate(${view.x.toFixed(2)}px, ${view.y.toFixed(2)}px) scale(${view.scale.toFixed(4)})`,
-        }
+          '--page-scale': view.scale.toFixed(4),
+        } as CSSProperties
       : undefined
 
   return (
@@ -251,6 +254,7 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
         <div className="notes-page" role="img" aria-label={label} style={contentStyle}>
           <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
           {pageSize && <InkLayer strokes={strokes} page={page} pageSize={pageSize} region={region} live={live} />}
+          {overlay}
         </div>
       )}
       {renderFailed && (

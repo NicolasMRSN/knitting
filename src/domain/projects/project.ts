@@ -5,6 +5,7 @@
  */
 import type { MagicMarker, Overrides } from '../charts'
 import { createTracker, type TrackerState } from '../counters'
+import type { PageGrid } from '../pagegrid'
 import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
@@ -21,6 +22,8 @@ export interface Project {
   readonly hasChart?: boolean
   /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
   readonly sections?: readonly Section[]
+  /** Grille d'un diagramme repérée sur une page du PDF (patron écrit) : le suivi y surligne le rang et la colonne. */
+  readonly pageGrid?: PageGrid
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -125,6 +128,24 @@ export function editWrittenProject(
     name,
     sections: changes.sections,
     tracker: { ...tracker, totalRows, row: Math.min(tracker.row, totalRows) },
+    updatedAt: Math.max(project.updatedAt, now),
+  }
+}
+
+/**
+ * Rattache (ou retire, avec `null`) la grille repérée sur le PDF d'un patron écrit. Le suivi prend alors
+ * autant de colonnes que la grille ; le rang, les compteurs et les sections ne changent pas.
+ */
+export function setPageGrid(project: Project, grid: PageGrid | null, now: number): Project {
+  if (showsChart(project)) throw new RangeError('Seul un patron écrit prend une grille repérée sur le PDF')
+  if (JSON.stringify(project.pageGrid ?? null) === JSON.stringify(grid)) return project
+  const { pageGrid: removed, ...rest } = project
+  void removed
+  const totalStitches = grid?.columns ?? 1
+  return {
+    ...rest,
+    ...(grid ? { pageGrid: grid } : {}),
+    tracker: { ...project.tracker, totalStitches, stitch: Math.min(project.tracker.stitch, totalStitches) },
     updatedAt: Math.max(project.updatedAt, now),
   }
 }

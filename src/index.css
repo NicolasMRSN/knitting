@@ -186,3 +186,33 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .section-line { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .notes[data-fill='true'] { flex: 1 1 auto; height: auto; min-height: 320px; }
 .notes[data-fill='true'] .notes-body { min-height: 260px; }
+
+/* Grille du diagramme repérée sur la page du PDF (ADR-0007) : calque dans le repère de la page, traits d'épaisseur constante à l'écran. */
+.grid-overlay { position: absolute; inset: 0; pointer-events: none; }
+.grid-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.grid-overlay svg * { vector-effect: non-scaling-stroke; }
+.grid-lines path { fill: none; stroke: #2f7d4f; stroke-width: 1; opacity: .75; }
+.grid-frame { fill: rgba(47, 125, 79, .08); stroke: #2f7d4f; stroke-width: 2.5; }
+.grid-overlay[data-mode='manual'] .grid-lines path { stroke: #d9663f; }
+.grid-overlay[data-mode='manual'] .grid-frame { fill: rgba(217, 102, 63, .08); stroke: #d9663f; }
+.grid-band { fill: #f2b705; opacity: .38; }
+.grid-column { stroke: #d9663f; stroke-width: 3; }
+/* Les poignées gardent 44 px à l'écran quel que soit le zoom de la page (--page-scale). */
+.grid-handle { position: absolute; width: calc(44px / var(--page-scale, 1)); height: calc(44px / var(--page-scale, 1)); transform: translate(-50%, -50%); border-radius: 50%; border: 0; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; }
+.grid-handle::after { content: ''; position: absolute; inset: 30%; border-radius: 50%; background: #d9663f; border: calc(2px / var(--page-scale, 1)) solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.grid-handle:focus-visible { outline: calc(3px / var(--page-scale, 1)) solid var(--primary); outline-offset: calc(2px / var(--page-scale, 1)); }
+.grid-bar { display: grid; gap: 6px; padding: 8px; background: #f6f1ea; border-top: 1px solid var(--line); }
+.grid-bar p { margin: 0; font-size: .82rem; }
+.grid-bar button { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.grid-bar button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.grid-bar button.danger { color: #9b2a10; border-color: #e7b4a5; }
+.grid-bar button.danger.armed { background: #9b2a10; border-color: #9b2a10; color: #fff; }
+.grid-bar button:disabled { opacity: .4; }
+.grid-buttons { display: flex; gap: 6px; }
+.grid-buttons button { flex: 1; }
+.grid-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; }
+.grid-step > span { flex-basis: 100%; text-align: center; font-size: .72rem; color: #5b5466; }
+.grid-step output { min-width: 34px; text-align: center; font-weight: 700; }
+.grid-bar-track { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
+.grid-bar-track output { font-weight: 700; font-size: .9rem; }

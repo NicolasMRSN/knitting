@@ -7,6 +7,7 @@ import { NewProjectScreen, type NewProjectInput } from './features/projects/NewP
 import { ProjectsScreen } from './features/projects/ProjectsScreen'
 import { Tracker } from './features/tracker/Tracker'
 import { PwaStatus } from './pwa/PwaStatus'
+import { useDocumentTitle } from './ui/useDocumentTitle'
 import { useServiceWorker } from './pwa/useServiceWorker'
 
 const PROJECT_NOT_SAVED = "Impossible d'enregistrer ce projet : le stockage de l'appareil est indisponible ou plein."
@@ -32,7 +33,10 @@ export function App() {
     previousView.current = view
   }, [view])
   // Projet affiché dans le suivi : la liste le marque « ouvert », et « Fermer » y revient.
-  const [currentId, setCurrentId] = useState<string | undefined>(undefined)
+  const [current, setCurrent] = useState<{ readonly id: string; readonly name: string } | undefined>(undefined)
+  const currentId = current?.id
+  const handleProjectLoaded = useCallback((id: string, name: string) => setCurrent({ id, name }), [])
+  useDocumentTitle(view === 'projects' ? 'Mes projets' : view === 'new' ? 'Nouveau projet' : current?.name)
 
   const createProject = useCallback(
     async ({ name, sections, file }: NewProjectInput): Promise<string | null> => {
@@ -66,7 +70,7 @@ export function App() {
           documentRepository={documentRepository}
           pdfEngine={pdfjsEngine}
           projectId={openId}
-          onProjectLoaded={setCurrentId}
+          onProjectLoaded={handleProjectLoaded}
           onShowProjects={() => setView('projects')}
         />
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { editWrittenProject, locateSection, setPageGrid, setReading, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, setPageGrid, setReading, showsChart, updateProject, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -36,8 +36,8 @@ interface TrackerProps {
   readonly pdfEngine: PdfEngine
   /** Projet à ouvrir ; absent ou introuvable : le plus récent. */
   readonly projectId?: string | undefined
-  /** Le projet affiché est connu (chargé ou créé) : la liste des projets sait lequel est ouvert. */
-  readonly onProjectLoaded?: (id: string) => void
+  /** Le projet affiché est connu (chargé ou créé), et son nom quand il change : la liste sait lequel est ouvert, le titre de la page aussi. */
+  readonly onProjectLoaded?: (id: string, name: string) => void
   readonly onShowProjects?: () => void
 }
 
@@ -45,9 +45,10 @@ interface TrackerProps {
 export function Tracker({ repository, documentRepository, pdfEngine, projectId, onProjectLoaded, onShowProjects }: TrackerProps) {
   const { project, saveError, dispatch, patch, change, replace } = useProject(repository, createDemoProject, undefined, projectId)
   const loadedId = project?.id
+  const loadedName = project?.name
   useEffect(() => {
-    if (loadedId !== undefined) onProjectLoaded?.(loadedId)
-  }, [loadedId, onProjectLoaded])
+    if (loadedId !== undefined && loadedName !== undefined) onProjectLoaded?.(loadedId, loadedName)
+  }, [loadedId, loadedName, onProjectLoaded])
   const [sheet, setSheet] = useState<SheetState>(null)
   // Rappels acquittés : un état d'écran, sans intérêt une fois le rang passé (donc pas enregistré).
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -152,11 +153,9 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             </button>
           </>
         )}
-        {!hasChart && (
-          <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
-            ✎
-          </button>
-        )}
+        <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
+          ✎
+        </button>
         {onShowProjects && (
           <button type="button" className="mode-button" aria-label="Mes projets" onClick={onShowProjects}>
             ☰
@@ -266,10 +265,12 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onClose={closeSheet}
         />
       )}
-      {sheet?.kind === 'project' && !hasChart && (
+      {sheet?.kind === 'project' && (
         <EditProjectSheet
           project={project}
-          onSave={(changes) => change((current, at) => editWrittenProject(current, changes, at))}
+          onSave={({ name, sections }) =>
+            change((current, at) => (sections ? editWrittenProject(current, { name, sections }, at) : updateProject(current, { name }, at)))
+          }
           onClose={closeSheet}
         />
       )}

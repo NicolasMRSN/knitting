@@ -31,6 +31,32 @@ describe('<App />', () => {
     expect(await screen.findByRole('heading', { name: /Rang 1/ })).toBeInTheDocument()
   })
 
+  describe('titre de la page', () => {
+    it('porte le nom du projet affiché, puis celui de l’écran regardé', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('heading', { name: /Rang 1/ })
+      await vi.waitFor(() => expect(document.title).toBe('Projet de démonstration — Knitting'))
+      await user.click(screen.getByRole('button', { name: 'Mes projets' }))
+      await screen.findByRole('heading', { name: 'Mes projets' })
+      expect(document.title).toBe('Mes projets — Knitting')
+      await user.click(screen.getByRole('button', { name: 'Nouveau projet' }))
+      await screen.findByRole('region', { name: 'Nouveau projet' })
+      expect(document.title).toBe('Nouveau projet — Knitting')
+    })
+
+    it('suit le renommage du projet', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('heading', { name: /Rang 1/ })
+      await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+      await user.clear(screen.getByLabelText('Nom du projet'))
+      await user.type(screen.getByLabelText('Nom du projet'), 'Bonnet')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await vi.waitFor(() => expect(document.title).toBe('Bonnet — Knitting'))
+    })
+  })
+
   describe('projets', () => {
     it('ouvre la liste des projets depuis le suivi, et y revient avec « Fermer »', async () => {
       const user = userEvent.setup()

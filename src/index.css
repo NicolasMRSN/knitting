@@ -216,3 +216,10 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-step output { min-width: 34px; text-align: center; font-weight: 700; }
 .grid-bar-track { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
 .grid-bar-track output { font-weight: 700; font-size: .9rem; }
+
+/* Téléphone étroit : 🪄, mode, ✎ et ☰ doivent tenir à côté du rang sans le faire passer sur deux lignes. */
+@media (max-width: 400px) {
+  .tracker-head { gap: 6px; }
+  .tracker h1 { font-size: 1.3rem; white-space: nowrap; }
+  .tracker-head .mode-button { padding: 0 10px; min-width: 44px; }
+}

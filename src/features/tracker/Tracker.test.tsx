@@ -471,9 +471,15 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
 })
 
 describe('<Tracker /> — projets', () => {
-  it('ne propose pas de modifier les sections d’un projet à grille', async () => {
-    await setup()
-    expect(screen.queryByRole('button', { name: 'Modifier le projet' })).not.toBeInTheDocument()
+  it('renomme un projet à grille, sans toucher à ses sections ni à son rang', async () => {
+    const { user, repository } = await setup()
+    await user.click(screen.getByRole('button', { name: 'Rang suivant ＋' }))
+    await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+    expect(screen.queryByRole('button', { name: 'Ajouter une section' })).not.toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Nom du projet'))
+    await user.type(screen.getByLabelText('Nom du projet'), 'Bonnet')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(async () => expect((await repository.list())[0]).toMatchObject({ name: 'Bonnet', tracker: { row: 2 } }))
   })
 
   it('ouvre le projet demandé plutôt que le plus récent', async () => {
@@ -511,6 +517,6 @@ describe('<Tracker /> — projets', () => {
       />,
     )
     await screen.findByRole('heading', { name: /Rang/ })
-    await waitFor(() => expect(onProjectLoaded).toHaveBeenCalledWith(expect.any(String)))
+    await waitFor(() => expect(onProjectLoaded).toHaveBeenCalledWith(expect.any(String), 'Projet de démonstration'))
   })
 })

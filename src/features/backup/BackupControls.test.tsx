@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseBackup, serializeBackup } from '../../data/backup'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
-import type { Clip, PatternDocument } from '../../domain/documents'
+import type { Clip, PatternDocument, Stroke } from '../../domain/documents'
 import { createProject, type Project } from '../../domain/projects'
 import { BackupControls } from './BackupControls'
 
@@ -18,6 +18,19 @@ const torsades: Clip = {
   page: 2,
   region: { x: 0.1, y: 0.2, w: 0.5, h: 0.25 },
   createdAt: 3000,
+}
+const cercle: Stroke = {
+  id: 's1',
+  documentId: 'd1',
+  page: 2,
+  kind: 'pen',
+  size: 'medium',
+  color: '#d3334f',
+  points: [
+    { x: 0.2, y: 0.2 },
+    { x: 0.5, y: 0.4 },
+  ],
+  createdAt: 3500,
 }
 
 /** `displayed` : le projet à l'écran, éventuellement plus récent que la base (tap pas encore écrit). */
@@ -63,7 +76,7 @@ describe('<BackupControls />', () => {
     await waitFor(() => expect(click).toHaveBeenCalledOnce())
     const blob = createObjectURL.mock.calls[0]?.[0] as Blob
     const parsed = parseBackup(await blob.text())
-    expect(parsed).toEqual({ ok: true, projects: [mine], documents: [], clips: [] })
+    expect(parsed).toEqual({ ok: true, projects: [mine], documents: [], clips: [], strokes: [] })
     expect(screen.getByRole('status')).toHaveTextContent(/Sauvegarde exportée/)
   })
 
@@ -136,17 +149,37 @@ describe('<BackupControls />', () => {
 
   it('restaure les PDF et les captures, prévient l’écran et affiche le bilan', async () => {
     const { user, documentRepository, onAttachmentsImported } = await setup()
-    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [torsades] }))
+    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [torsades], strokes: [] }))
     await waitFor(() => expect(onAttachmentsImported).toHaveBeenCalledOnce())
     expect((await documentRepository.listByProject('p1')).map((d) => d.id)).toEqual(['d1'])
     expect(await documentRepository.listClips('d1')).toEqual([torsades])
     expect(screen.getByRole('status')).toHaveTextContent('1 PDF ajouté, 1 capture ajoutée')
   })
 
+  it('exporte les gribouillis avec leur PDF', async () => {
+    const { user, documentRepository } = await setup()
+    await documentRepository.add(chale, pdf('châle'))
+    await documentRepository.saveStroke(cercle)
+    await user.click(screen.getByRole('button', { name: 'Exporter une sauvegarde' }))
+    await waitFor(() => expect(click).toHaveBeenCalledOnce())
+    const parsed = parseBackup(await (createObjectURL.mock.calls[0]?.[0] as Blob).text())
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.strokes).toEqual([cercle])
+  })
+
+  it('restaure les gribouillis, prévient l’écran pour qu’il les relise et les compte', async () => {
+    const { user, documentRepository, onAttachmentsImported } = await setup()
+    await documentRepository.add(chale, pdf('châle'))
+    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [], strokes: [cercle] }))
+    await waitFor(() => expect(onAttachmentsImported).toHaveBeenCalledOnce())
+    expect(await documentRepository.listStrokes('d1')).toEqual([cercle])
+    expect(screen.getByRole('status')).toHaveTextContent('1 gribouillis ajouté')
+  })
+
   it('ne prévient pas l’écran quand les PDF étaient déjà là', async () => {
     const { user, documentRepository, onAttachmentsImported } = await setup()
     await documentRepository.add(chale, pdf('châle'))
-    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [] }))
+    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [], strokes: [] }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sauvegarde importée'))
     expect(onAttachmentsImported).not.toHaveBeenCalled()
     expect(screen.getByRole('status')).not.toHaveTextContent('PDF ajouté')
@@ -168,7 +201,7 @@ describe('<BackupControls />', () => {
   it("signale un échec d'enregistrement d'un PDF pendant l'import", async () => {
     const { user, documentRepository } = await setup()
     vi.spyOn(documentRepository, 'add').mockRejectedValue(new Error('quota'))
-    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [] }))
+    await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [], strokes: [] }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/PDF.*stockage/)
   })
 

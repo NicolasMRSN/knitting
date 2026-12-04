@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createDocument, type DocumentRepository, type PatternDocument } from '../../domain/documents'
+import type { DocumentRepository, PatternDocument } from '../../domain/documents'
+import { importPdf } from './importPdf'
 import type { PdfDocumentHandle, PdfEngine } from './pdfEngine'
 
 export type PdfStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-const NOT_READABLE = "Ce fichier n'est pas un PDF lisible."
-const NOT_SAVED = "Impossible d'enregistrer ce PDF : l'espace de stockage est peut-être plein."
 const CANNOT_OPEN = "Impossible d'ouvrir ce PDF."
 const LIST_FAILED = 'Impossible de lire les PDF de ce projet : le stockage est peut-être indisponible.'
-const FILE_UNREADABLE = 'Impossible de lire ce fichier.'
 
 interface UsePatternPdfOptions {
   readonly projectId: string | undefined
@@ -86,34 +84,10 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0 }: U
     async (file: File) => {
       if (projectId === undefined) return
       setAddError(null)
-      let data: ArrayBuffer
-      try {
-        data = await file.arrayBuffer()
-      } catch {
-        return setAddError(FILE_UNREADABLE)
-      }
-      let pageCount: number
-      try {
-        const probe = await engine.open(data)
-        pageCount = probe.pageCount
-        probe.destroy()
-      } catch {
-        return setAddError(NOT_READABLE)
-      }
-      const document = createDocument({
-        id: crypto.randomUUID(),
-        projectId,
-        fileName: file.name,
-        pageCount,
-        now: Date.now(),
-      })
-      try {
-        await repository.add(document, data)
-      } catch {
-        return setAddError(NOT_SAVED)
-      }
-      setDocuments((previous) => [...previous, document])
-      setSelectedId(document.id)
+      const result = await importPdf({ file, projectId, repository, engine })
+      if (!result.ok) return setAddError(result.error)
+      setDocuments((previous) => [...previous, result.document])
+      setSelectedId(result.document.id)
     },
     [projectId, repository, engine],
   )

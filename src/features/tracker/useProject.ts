@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { reduce, type TrackerEvent } from '../../domain/counters'
-import { updateProject, type Project, type ProjectPatch, type ProjectRepository } from '../../domain/projects'
+import { touchProject, updateProject, type Project, type ProjectPatch, type ProjectRepository } from '../../domain/projects'
 
 const STORAGE_UNAVAILABLE =
   "Le stockage de l'appareil est indisponible : le suivi ne sera pas conservé. Exportez une sauvegarde dès que possible."
@@ -19,7 +19,8 @@ export interface ProjectApi {
 }
 
 /**
- * Charge le projet le plus récent (ou en crée un), puis écrit dans le dépôt à chaque changement :
+ * Charge le projet demandé, sinon le plus récent (ou en crée un) ; l'ouvrir en fait le plus récent,
+ * donc celui que l'on retrouve au prochain démarrage. Ensuite puis écrit dans le dépôt à chaque changement :
  * jamais d'état utilisateur perdu (CLAUDE.md règle 4). Les écritures sont mises en file pour
  * arriver dans l'ordre. `bootstrap` doit être stable (fonction de module).
  */
@@ -27,6 +28,7 @@ export function useProject(
   repository: ProjectRepository,
   bootstrap: () => Project,
   now: () => number = Date.now,
+  projectId?: string,
 ): ProjectApi {
   const [project, setProject] = useState<Project | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -35,27 +37,36 @@ export function useProject(
   // Faux quand la lecture du stockage a échoué : le projet affiché est un projet de secours, et
   // l'écrire (plus récent que le vrai) le ferait choisir au prochain démarrage à la place du vrai.
   const persistRef = useRef(true)
+  const nowRef = useRef(now)
+  useEffect(() => {
+    nowRef.current = now
+  }, [now])
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       let loaded: Project
+      let touched: Project | undefined
       try {
-        const [latest] = await repository.list()
-        loaded = latest ?? bootstrap()
-        if (!latest) await repository.save(loaded)
+        const wanted = projectId === undefined ? undefined : await repository.get(projectId)
+        const [latest] = wanted ? [] : await repository.list()
+        loaded = wanted ? touchProject(wanted, nowRef.current()) : (latest ?? bootstrap())
+        if (wanted && loaded !== wanted) touched = loaded
+        if (!wanted && !latest) await repository.save(loaded)
       } catch {
         loaded = bootstrap()
         persistRef.current = false
         if (!cancelled) setSaveError(STORAGE_UNAVAILABLE)
       }
       savedRef.current = loaded
+      // « Dernier utilisé » est un confort, écrit à part : s'il échoue, le vrai projet reste affiché (jamais la démo à sa place).
+      if (touched) void repository.save(touched).catch(() => undefined)
       if (!cancelled) setProject(loaded)
     })()
     return () => {
       cancelled = true
     }
-  }, [repository, bootstrap])
+  }, [repository, bootstrap, projectId])
 
   useEffect(() => {
     if (!project || project === savedRef.current) return

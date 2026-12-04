@@ -1,10 +1,28 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { clampPage, nextClipName, nextNotesSize, type NotesSize, type PatternDocument } from '../../domain/documents'
+import {
+  clampPage,
+  lastStroke,
+  nextClipName,
+  nextNotesSize,
+  INK_COLORS,
+  type InkPoint,
+  type NotesSize,
+  type PatternDocument,
+} from '../../domain/documents'
 import { ClipSheet } from './ClipSheet'
+import { InkBar, type InkSettings } from './InkBar'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { PageView, type PageViewHandle } from './PageView'
 import type { PatternClips } from './useClips'
+import type { PatternInk } from './useStrokes'
 import type { PdfStatus } from './usePatternPdf'
+
+/** Stylo rouge moyen : visible sur un patron imprimé, et rien à régler pour un simple trait. */
+const DEFAULT_INK: InkSettings = {
+  tool: 'pen',
+  size: 'medium',
+  color: INK_COLORS[1],
+}
 
 const NOTHING_TO_CAPTURE = "Rien à capturer pour l'instant : la page n'est pas encore affichée."
 
@@ -20,12 +38,16 @@ interface NotesPaneProps {
   readonly size: NotesSize
   /** Captures de zone du PDF affiché, avec de quoi les créer, renommer et supprimer. */
   readonly clips: PatternClips
+  /** Gribouillis du PDF affiché, avec de quoi les tracer, les gommer et les annuler. */
+  readonly ink: PatternInk
   /** Capture regardée à la place de la page ; absente de `clips` ou `null` : on regarde la page. */
   readonly activeClipId: string | null
   readonly onSelectClip: (id: string | null) => void
   readonly onSelect: (id: string) => void
   readonly onAdd: (file: File) => void
   readonly onSize: (size: NotesSize) => void
+  /** Prend toute la place libre (patron écrit : pas de grille) ; la taille ne se règle plus. */
+  readonly fill?: boolean
 }
 
 /**
@@ -42,15 +64,22 @@ export function NotesPane({
   page,
   size,
   clips,
+  ink,
   activeClipId,
   onSelectClip,
   onSelect,
   onAdd,
   onSize,
+  fill = false,
 }: NotesPaneProps) {
   const viewRef = useRef<PageViewHandle>(null)
+  const headRef = useRef<HTMLDivElement>(null)
+  const drawButtonRef = useRef<HTMLButtonElement>(null)
+  const wasDrawing = useRef(false)
   const [sheet, setSheet] = useState<SheetState>(null)
   const [captureError, setCaptureError] = useState<string | null>(null)
+  const [drawing, setDrawing] = useState(false)
+  const [inkSettings, setInkSettings] = useState<InkSettings>(DEFAULT_INK)
   const activeClip = clips.clips.find((clip) => clip.id === activeClipId)
   const chipsRef = useRef<HTMLDivElement>(null)
   const activeChipKey = activeClip?.id ?? ''
@@ -61,6 +90,15 @@ export function NotesPane({
     active?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
   }, [activeChipKey, clips.clips.length])
   const shownPage = handle ? clampPage(page, handle.pageCount) : page
+  // Page sur laquelle on dessine : celle de la capture regardée, sinon la page affichée.
+  const inkPage = activeClip ? clampPage(activeClip.page, handle?.pageCount ?? activeClip.page) : shownPage
+  const onInkPage = ink.strokes.some((stroke) => stroke.page === inkPage)
+  // Avec la main, on ne dessine pas : un doigt déplace la page (le dessin n'est pas le seul moyen de la bouger).
+  const { tool } = inkSettings
+  const inkSettingsInUse = drawing && tool !== 'hand' ? { ...inkSettings, tool } : null
+  const strokeCount = ink.strokes.filter((stroke) => stroke.page === inkPage).length
+  // Annoncé aux lecteurs d'écran à chaque trait ajouté, annulé ou effacé : le dessin lui-même est muet.
+  const inkAnnouncement = drawing ? `Dessin : ${strokeCount} ${strokeCount > 1 ? 'traits' : 'trait'} sur cette page` : ''
   const editing = sheet?.kind === 'edit' ? clips.clips.find((clip) => clip.id === sheet.id) : undefined
 
   const openCapture = () => {
@@ -73,7 +111,11 @@ export function NotesPane({
     setSheet(null)
     const region = viewRef.current?.visibleRegion()
     if (!region) return setCaptureError(NOTHING_TO_CAPTURE)
-    const created = await clips.add({ page: activeClip?.page ?? shownPage, region, name })
+    const created = await clips.add({
+      page: activeClip?.page ?? shownPage,
+      region,
+      name,
+    })
     if (created) onSelectClip(created.id)
   }
 
@@ -82,6 +124,34 @@ export function NotesPane({
     await clips.remove(id)
     if (activeClipId === id) onSelectClip(null)
   }
+
+  const startDrawing = () => {
+    setCaptureError(null)
+    setSheet(null)
+    if (size !== 'large' && !fill) onSize('large')
+    setDrawing(true)
+  }
+
+  const addStroke = (points: readonly InkPoint[]) => {
+    if (inkSettings.tool === 'eraser' || inkSettings.tool === 'hand') return
+    void ink.add({
+      page: inkPage,
+      kind: inkSettings.tool,
+      size: inkSettings.size,
+      color: inkSettings.color,
+      points,
+    })
+  }
+
+  // Les pastilles ou le crayon qui avaient le focus disparaissent en changeant de mode : on le déplace au lieu de le perdre.
+  useEffect(() => {
+    if (drawing) {
+      headRef.current?.querySelector<HTMLElement>('.ink-bar [aria-pressed="true"]')?.focus()
+    } else if (wasDrawing.current) {
+      drawButtonRef.current?.focus()
+    }
+    wasDrawing.current = drawing
+  }, [drawing])
 
   const chooseClip = (id: string) => {
     if (id === activeClip?.id) return setSheet({ kind: 'edit', id })
@@ -97,70 +167,118 @@ export function NotesPane({
   }
 
   return (
-    <section className="notes" data-size={size} aria-label="Notes et page du PDF">
-      <div className="notes-head">
-        <div className="notes-chips" ref={chipsRef}>
-          {documents.length > 1 && (
-            <div className="notes-chips-group" role="group" aria-label="PDF du patron">
-              {documents.map((document) => (
-                <button
-                  key={document.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={document.id === selected?.id}
-                  onClick={() => onSelect(document.id)}
-                >
-                  {document.name}
+    <section
+      className="notes"
+      data-size={size}
+      data-fill={fill}
+      aria-label="Notes et page du PDF"
+      onKeyDown={(event) => {
+        if (drawing && event.key === 'Escape') setDrawing(false)
+      }}
+    >
+      <p className="visually-hidden" aria-live="polite">
+        {inkAnnouncement}
+      </p>
+      <div className="notes-head" ref={headRef}>
+        {drawing ? (
+          <InkBar
+            key={inkPage}
+            settings={inkSettings}
+            canUndo={lastStroke(ink.strokes, inkPage) !== undefined}
+            canClear={onInkPage}
+            onChange={setInkSettings}
+            onUndo={() => void ink.undo(inkPage)}
+            onClear={() => void ink.clearPage(inkPage)}
+            onDone={() => setDrawing(false)}
+          />
+        ) : (
+          <div className="notes-chips" ref={chipsRef}>
+            {documents.length > 1 && (
+              <div className="notes-chips-group" role="group" aria-label="PDF du patron">
+                {documents.map((document) => (
+                  <button
+                    key={document.id}
+                    type="button"
+                    className="chip"
+                    aria-pressed={document.id === selected?.id}
+                    onClick={() => onSelect(document.id)}
+                  >
+                    {document.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            {selected && (
+              <div className="notes-chips-group" role="group" aria-label="Notes">
+                <button type="button" className="chip" aria-pressed={!activeClip} onClick={() => activeClip && onSelectClip(null)}>
+                  📄 Page {shownPage}
                 </button>
-              ))}
-            </div>
-          )}
-          {selected && (
-            <div className="notes-chips-group" role="group" aria-label="Notes">
+                {clips.clips.map((clip) => (
+                  <button
+                    key={clip.id}
+                    type="button"
+                    className="chip"
+                    aria-pressed={clip.id === activeClip?.id}
+                    onClick={() => chooseClip(clip.id)}
+                  >
+                    {clip.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {!drawing && (
+          <>
+            <label className="notes-btn">
+              <span aria-hidden="true">＋ PDF</span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="visually-hidden"
+                aria-label="Ajouter un PDF"
+                onChange={handleFile}
+              />
+            </label>
+            <button
+              type="button"
+              className="notes-btn"
+              aria-label="Dessiner sur la page"
+              ref={drawButtonRef}
+              disabled={!handle || drawing}
+              onClick={startDrawing}
+            >
+              ✏️
+            </button>
+            <button type="button" className="notes-btn" aria-label="Capturer la zone affichée" disabled={!handle} onClick={openCapture}>
+              ＋ Zone
+            </button>
+            {!fill && (
               <button
                 type="button"
-                className="chip"
-                aria-pressed={!activeClip}
-                onClick={() => activeClip && onSelectClip(null)}
+                className="notes-btn"
+                aria-label="Changer la taille des notes"
+                onClick={() => onSize(nextNotesSize(size))}
               >
-                📄 Page {shownPage}
+                ⇕
               </button>
-              {clips.clips.map((clip) => (
-                <button
-                  key={clip.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={clip.id === activeClip?.id}
-                  onClick={() => chooseClip(clip.id)}
-                >
-                  {clip.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <label className="notes-btn">
-          <span aria-hidden="true">＋ PDF</span>
-          <input type="file" accept="application/pdf,.pdf" className="visually-hidden" aria-label="Ajouter un PDF" onChange={handleFile} />
-        </label>
-        <button type="button" className="notes-btn" aria-label="Capturer la zone affichée" disabled={!handle} onClick={openCapture}>
-          ＋ Zone
-        </button>
-        <button type="button" className="notes-btn" aria-label="Changer la taille des notes" onClick={() => onSize(nextNotesSize(size))}>
-          ⇕
-        </button>
+            )}
+          </>
+        )}
       </div>
-      {(error ?? clips.error ?? captureError) && (
+      {(error ?? clips.error ?? ink.error ?? captureError) && (
         <p role="alert" className="notes-error">
-          {error ?? clips.error ?? captureError}
+          {error ?? clips.error ?? ink.error ?? captureError}
         </p>
       )}
       {size !== 'min' && (
         <div className="notes-body">
-          {status === 'loading' && <p role="status" className="notes-empty">Chargement du PDF…</p>}
-          {selected === undefined && (
-            <p className="notes-empty">Ajoutez le PDF de votre patron pour l'avoir sous les yeux.</p>
+          {status === 'loading' && (
+            <p role="status" className="notes-empty">
+              Chargement du PDF…
+            </p>
           )}
+          {selected === undefined && <p className="notes-empty">Ajoutez le PDF de votre patron pour l'avoir sous les yeux.</p>}
           {handle && selected && activeClip && (
             <PageView
               key={`${selected.id}:clip:${activeClip.id}`}
@@ -169,6 +287,10 @@ export function NotesPane({
               page={clampPage(activeClip.page, handle.pageCount)}
               region={activeClip.region}
               label={`Note : ${activeClip.name}`}
+              strokes={ink.strokes}
+              ink={inkSettingsInUse}
+              onStroke={addStroke}
+              onErase={(id) => void ink.remove(id)}
             />
           )}
           {handle && selected && !activeClip && (
@@ -178,6 +300,10 @@ export function NotesPane({
               handle={handle}
               page={shownPage}
               label={`Page ${shownPage} sur ${handle.pageCount} de ${selected.name}`}
+              strokes={ink.strokes}
+              ink={inkSettingsInUse}
+              onStroke={addStroke}
+              onErase={(id) => void ink.remove(id)}
             />
           )}
         </div>

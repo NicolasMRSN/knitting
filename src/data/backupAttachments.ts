@@ -1,4 +1,4 @@
-import type { Clip, DocumentRepository } from '../domain/documents'
+import type { Clip, DocumentRepository, Stroke } from '../domain/documents'
 import type { Project } from '../domain/projects'
 import type { BackupAttachments, BackupDocument } from './backup'
 
@@ -14,6 +14,7 @@ export async function exportAttachments(
 ): Promise<BackupAttachments> {
   const documents: BackupDocument[] = []
   const clips: Clip[] = []
+  const strokes: Stroke[] = []
   for (const project of projects) {
     for (const document of await repository.listByProject(project.id)) {
       const data = await repository.data(document.id)
@@ -21,14 +22,16 @@ export async function exportAttachments(
       if (data === undefined) continue
       documents.push({ document, data })
       clips.push(...(await repository.listClips(document.id)))
+      strokes.push(...(await repository.listStrokes(document.id)))
     }
   }
-  return { documents, clips }
+  return { documents, clips, strokes }
 }
 
 export interface ImportedAttachments {
   readonly documentsAdded: number
   readonly clipsAdded: number
+  readonly strokesAdded: number
 }
 
 export async function importAttachments(
@@ -56,5 +59,11 @@ export async function importAttachments(
     await repository.saveClip(clip)
     clipsAdded += 1
   }
-  return { documentsAdded, clipsAdded }
+  let strokesAdded = 0
+  for (const stroke of incoming.strokes) {
+    if (!ownDocuments.has(stroke.documentId) || (await repository.hasStroke(stroke.id))) continue
+    await repository.saveStroke(stroke)
+    strokesAdded += 1
+  }
+  return { documentsAdded, clipsAdded, strokesAdded }
 }

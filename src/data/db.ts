@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Clip, PatternDocument } from '../domain/documents'
+import type { Clip, PatternDocument, Stroke } from '../domain/documents'
 import type { Project } from '../domain/projects'
 
 export const DEFAULT_DB_NAME = 'knitting'
@@ -15,6 +15,7 @@ export class KnittingDb extends Dexie {
   readonly projects!: EntityTable<Project, 'id'>
   readonly documents!: EntityTable<StoredDocument, 'id'>
   readonly clips!: EntityTable<Clip, 'id'>
+  readonly strokes!: EntityTable<Stroke, 'id'>
 
   constructor(name: string = DEFAULT_DB_NAME) {
     super(name)
@@ -23,5 +24,12 @@ export class KnittingDb extends Dexie {
     this.version(2).stores({ projects: 'id, updatedAt', documents: 'id, projectId' })
     // v3 : captures de zone des PDF. Ajout pur d'une table, aucune donnée existante n'est touchée.
     this.version(3).stores({ projects: 'id, updatedAt', documents: 'id, projectId', clips: 'id, documentId' })
+    // v4 : gribouillis sur les PDF. Ajout pur d'une table, aucune donnée existante n'est touchée.
+    this.version(4).stores({
+      projects: 'id, updatedAt',
+      documents: 'id, projectId',
+      clips: 'id, documentId',
+      strokes: 'id, documentId',
+    })
   }
 }

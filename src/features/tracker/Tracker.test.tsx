@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
-import type { ProjectRepository } from '../../domain/projects'
+import { createProject, createSection, createWrittenProject, type Project, type ProjectRepository } from '../../domain/projects'
 import { fakePdfBytes, fakePdfEngine } from '../pdf-viewer/fakePdfEngine'
 import { Tracker } from './Tracker'
 
@@ -277,5 +277,104 @@ describe('<Tracker />', () => {
       expect(screen.getByText(/Aucun compteur/)).toBeInTheDocument()
       await waitFor(async () => expect((await repository.list())[0]?.tracker.counters).toEqual([]))
     })
+  })
+})
+
+const writtenProject = (row = 1): Project => {
+  const base = createWrittenProject({
+    id: 'ecrit',
+    name: 'Pull Skratstillet',
+    sections: [createSection({ id: 's1', name: 'Bas devant', rows: 20 }), createSection({ id: 's2', name: 'Corps', rows: 100 })],
+    now: 5000,
+  })
+  return { ...base, tracker: { ...base.tracker, row } }
+}
+
+describe('<Tracker /> — patron écrit (sans grille)', () => {
+  async function openWritten(row = 1) {
+    const repository = new MemoryProjectRepository()
+    await repository.save(writtenProject(row))
+    const user = userEvent.setup()
+    renderTracker(repository)
+    await screen.findByRole('heading', { name: /Rang/ })
+    return { user, repository }
+  }
+
+  it('ne montre ni grille, ni colonne, ni marqueurs magiques', async () => {
+    await openWritten()
+    expect(screen.queryByRole('slider', { name: 'Colonne en cours' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Marqueurs magiques' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Marqueur de rang/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Rang 1/ })).toHaveTextContent('/ 120')
+  })
+
+  it('dit dans quelle section on est, et passe à la suivante sans remettre le rang à zéro', async () => {
+    const { user } = await openWritten(20)
+    expect(screen.getByText('Bas devant')).toBeInTheDocument()
+    expect(screen.getByText('rang 20 sur 20')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    expect(screen.getByRole('heading', { name: /Rang 21/ })).toBeInTheDocument()
+    expect(screen.getByText('Corps')).toBeInTheDocument()
+    expect(screen.getByText('rang 1 sur 100')).toBeInTheDocument()
+  })
+
+  it('annonce la section avec le rang aux lecteurs d’écran', async () => {
+    const { user } = await openWritten(20)
+    const announcement = screen.getByRole('status', { name: 'Position dans le patron' })
+    expect(announcement).toHaveTextContent('Rang 20 sur 120, Bas devant, rang 20 sur 20')
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    expect(announcement).toHaveTextContent('Rang 21 sur 120, Corps, rang 1 sur 100')
+  })
+
+  it('enregistre le rang comme pour un projet à grille', async () => {
+    const { user, repository } = await openWritten()
+    await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+    await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.row).toBe(2))
+  })
+
+  it('garde les compteurs et la zone du PDF', async () => {
+    await openWritten()
+    expect(screen.getByRole('region', { name: 'Compteurs' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Notes et page du PDF' })).toHaveAttribute('data-fill', 'true')
+  })
+})
+
+describe('<Tracker /> — projets', () => {
+  it('ouvre le projet demandé plutôt que le plus récent', async () => {
+    const repository = new MemoryProjectRepository()
+    await repository.save(createProject({ id: 'vieux', name: 'Ancien', totalRows: 30, totalStitches: 10, now: 1 }))
+    await repository.save(writtenProject())
+    render(<Tracker repository={repository} documentRepository={new MemoryDocumentRepository()} pdfEngine={fakePdfEngine()} projectId="vieux" />)
+    expect(await screen.findByRole('heading', { name: /Rang 1/ })).toHaveTextContent('/ 30')
+  })
+
+  it('renvoie à la liste des projets', async () => {
+    const onShowProjects = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <Tracker
+        repository={new MemoryProjectRepository()}
+        documentRepository={new MemoryDocumentRepository()}
+        pdfEngine={fakePdfEngine()}
+        onShowProjects={onShowProjects}
+      />,
+    )
+    await screen.findByRole('heading', { name: /Rang/ })
+    await user.click(screen.getByRole('button', { name: 'Mes projets' }))
+    expect(onShowProjects).toHaveBeenCalledOnce()
+  })
+
+  it('communique le projet affiché, pour que la liste le marque comme ouvert', async () => {
+    const onProjectLoaded = vi.fn()
+    render(
+      <Tracker
+        repository={new MemoryProjectRepository()}
+        documentRepository={new MemoryDocumentRepository()}
+        pdfEngine={fakePdfEngine()}
+        onProjectLoaded={onProjectLoaded}
+      />,
+    )
+    await screen.findByRole('heading', { name: /Rang/ })
+    await waitFor(() => expect(onProjectLoaded).toHaveBeenCalledWith(expect.any(String)))
   })
 })

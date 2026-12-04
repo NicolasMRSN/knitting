@@ -137,6 +137,11 @@ describe('useClips', () => {
         saveClip: () => Promise.reject(new Error('quota')),
         removeClip: () => Promise.reject(new Error('quota')),
         hasClip: (id) => memory.hasClip(id),
+        listStrokes: (id) => memory.listStrokes(id),
+        saveStroke: (stroke) => memory.saveStroke(stroke),
+        removeStroke: (id) => memory.removeStroke(id),
+        hasStroke: (id) => memory.hasStroke(id),
+        clearPage: (id, page) => memory.clearPage(id, page),
       }
     }
 

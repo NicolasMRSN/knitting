@@ -1,4 +1,4 @@
-import type { Clip, DocumentRepository, PatternDocument } from '../domain/documents'
+import type { Clip, DocumentRepository, PatternDocument, Stroke } from '../domain/documents'
 import { KnittingDb } from './db'
 
 /** Dépôt de PDF dans IndexedDB : les octets sont stockés tels quels, le PDF d'origine n'est jamais modifié (ADR-0003). */
@@ -29,10 +29,11 @@ export class DexieDocumentRepository implements DocumentRepository {
   }
 
   async remove(id: string): Promise<void> {
-    // Une seule transaction : jamais de captures orphelines si l'écriture est interrompue.
-    await this.#db.transaction('rw', this.#db.documents, this.#db.clips, async () => {
+    // Une seule transaction : jamais de captures ni de traits orphelins si l'écriture est interrompue.
+    await this.#db.transaction('rw', this.#db.documents, this.#db.clips, this.#db.strokes, async () => {
       await this.#db.documents.delete(id)
       await this.#db.clips.where('documentId').equals(id).delete()
+      await this.#db.strokes.where('documentId').equals(id).delete()
     })
   }
 
@@ -51,6 +52,27 @@ export class DexieDocumentRepository implements DocumentRepository {
 
   async hasClip(id: string): Promise<boolean> {
     return (await this.#db.clips.where('id').equals(id).count()) > 0
+  }
+
+  async listStrokes(documentId: string): Promise<readonly Stroke[]> {
+    const rows = await this.#db.strokes.where('documentId').equals(documentId).toArray()
+    return rows.sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  async saveStroke(stroke: Stroke): Promise<void> {
+    await this.#db.strokes.put(stroke)
+  }
+
+  async removeStroke(id: string): Promise<void> {
+    await this.#db.strokes.delete(id)
+  }
+
+  async hasStroke(id: string): Promise<boolean> {
+    return (await this.#db.strokes.where('id').equals(id).count()) > 0
+  }
+
+  async clearPage(documentId: string, page: number): Promise<void> {
+    await this.#db.strokes.where('documentId').equals(documentId).filter((stroke) => stroke.page === page).delete()
   }
 
   close(): void {

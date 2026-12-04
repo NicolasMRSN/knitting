@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDocument, type Clip, type DocumentRepository } from '../domain/documents'
+import { createDocument, type Clip, type DocumentRepository, type Stroke } from '../domain/documents'
 
 const make = (id: string, projectId: string, addedAt: number) =>
   createDocument({ id, projectId, fileName: `${id}.pdf`, pageCount: 3, now: addedAt })
@@ -141,6 +141,83 @@ export function describeDocumentRepository(
         await repository.remove('d1')
         expect(await repository.listClips('d1')).toEqual([])
         expect((await repository.listClips('d2')).map((clip) => clip.id)).toEqual(['b'])
+      })
+    })
+
+    describe('gribouillis (traits)', () => {
+      const makeStroke = (id: string, documentId: string, createdAt: number, page = 2): Stroke => ({
+        id,
+        documentId,
+        page,
+        kind: 'pen',
+        size: 'medium',
+        color: '#d3334f',
+        points: [
+          { x: 0.1, y: 0.2 },
+          { x: 0.4, y: 0.5 },
+        ],
+        createdAt,
+      })
+
+      it('est vide au départ', async () => {
+        expect(await (await create()).listStrokes('d1')).toEqual([])
+      })
+
+      it("relit les traits d'un document, dans l'ordre de création, sans ceux des autres", async () => {
+        const repository = await create()
+        await repository.saveStroke(makeStroke('b', 'd1', 2000))
+        await repository.saveStroke(makeStroke('autre', 'd2', 1500))
+        await repository.saveStroke(makeStroke('a', 'd1', 1000))
+        expect(await repository.listStrokes('d1')).toEqual([makeStroke('a', 'd1', 1000), makeStroke('b', 'd1', 2000)])
+        expect((await repository.listStrokes('d2')).map((stroke) => stroke.id)).toEqual(['autre'])
+      })
+
+      it("isole les traits : modifier ce qu'on a lu ne change pas le dépôt", async () => {
+        const repository = await create()
+        await repository.saveStroke(makeStroke('a', 'd1', 1000))
+        const [read] = await repository.listStrokes('d1')
+        ;(read?.points[0] as { x: number }).x = 0.9
+        expect((await repository.listStrokes('d1'))[0]?.points[0]?.x).toBe(0.1)
+      })
+
+      it('dit si un trait existe, quel que soit son document', async () => {
+        const repository = await create()
+        await repository.saveStroke(makeStroke('a', 'd1', 1000))
+        expect(await repository.hasStroke('a')).toBe(true)
+        expect(await repository.hasStroke('inconnu')).toBe(false)
+        await repository.removeStroke('a')
+        expect(await repository.hasStroke('a')).toBe(false)
+      })
+
+      it('supprime un trait et ignore un identifiant inconnu', async () => {
+        const repository = await create()
+        await repository.saveStroke(makeStroke('a', 'd1', 1000))
+        await repository.saveStroke(makeStroke('b', 'd1', 2000))
+        await repository.removeStroke('a')
+        await repository.removeStroke('inconnu')
+        expect((await repository.listStrokes('d1')).map((stroke) => stroke.id)).toEqual(['b'])
+      })
+
+      it('supprime tous les traits d’une page, sans toucher aux autres pages ni aux autres documents', async () => {
+        const repository = await create()
+        await repository.saveStroke(makeStroke('p2a', 'd1', 1, 2))
+        await repository.saveStroke(makeStroke('p2b', 'd1', 2, 2))
+        await repository.saveStroke(makeStroke('p3', 'd1', 3, 3))
+        await repository.saveStroke(makeStroke('autre', 'd2', 4, 2))
+        await repository.clearPage('d1', 2)
+        expect((await repository.listStrokes('d1')).map((stroke) => stroke.id)).toEqual(['p3'])
+        expect((await repository.listStrokes('d2')).map((stroke) => stroke.id)).toEqual(['autre'])
+      })
+
+      it('supprime les traits avec leur document', async () => {
+        const repository = await create()
+        await repository.add(make('d1', 'p1', 1), bytes(1))
+        await repository.add(make('d2', 'p1', 2), bytes(2))
+        await repository.saveStroke(makeStroke('a', 'd1', 1000))
+        await repository.saveStroke(makeStroke('b', 'd2', 1000))
+        await repository.remove('d1')
+        expect(await repository.listStrokes('d1')).toEqual([])
+        expect((await repository.listStrokes('d2')).map((stroke) => stroke.id)).toEqual(['b'])
       })
     })
   })

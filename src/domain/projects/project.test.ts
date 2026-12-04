@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createProject, mergeProjects, updateProject, type Project } from './project'
+import { createProject, createWrittenProject, mergeProjects, showsChart, touchProject, updateProject, type Project } from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -105,5 +105,60 @@ describe('mergeProjects (ADR-0005 : dernier updatedAt gagnant)', () => {
     const local = [make()]
     mergeProjects(local, [make({ updatedAt: 9999 })])
     expect(local[0]?.updatedAt).toBe(1000)
+  })
+})
+
+describe('createWrittenProject (patron écrit, sans grille)', () => {
+  const sections = [
+    { id: 's1', name: 'Bas devant', rows: 20 },
+    { id: 's2', name: 'Corps', rows: 100 },
+  ]
+  const written = () => createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+
+  it('suit un seul rang sur la somme des sections, sans grille', () => {
+    const project = written()
+    expect(project.tracker).toMatchObject({ row: 1, totalRows: 120, counters: [] })
+    expect(project.sections).toEqual(sections)
+    expect(project.hasChart).toBe(false)
+    expect(showsChart(project)).toBe(false)
+  })
+
+  it('refuse un patron sans section (rien à suivre)', () => {
+    expect(() => createWrittenProject({ id: 'w1', name: 'Pull', sections: [], now: 0 })).toThrow(RangeError)
+  })
+
+  it('refuse un identifiant de section en double', () => {
+    const twice = [...sections, ...sections]
+    expect(() => createWrittenProject({ id: 'w1', name: 'Pull', sections: twice, now: 0 })).toThrow(RangeError)
+  })
+
+  it('applique les mêmes règles de nom et d’identifiant que createProject', () => {
+    expect(createWrittenProject({ id: 'w1', name: '  ', sections, now: 0 }).name).toBe('Mon projet')
+    expect(() => createWrittenProject({ id: '', name: 'x', sections, now: 0 })).toThrow(RangeError)
+  })
+})
+
+describe('createWrittenProject — taille maximale', () => {
+  it('refuse un total de rangs que la sauvegarde ne saurait relire', () => {
+    const half = (id: string) => ({ id, name: id, rows: 6000 })
+    expect(() => createWrittenProject({ id: 'p', name: 'Trop', sections: [half('a'), half('b')], now: 1 })).toThrow(RangeError)
+  })
+})
+
+describe('showsChart', () => {
+  it('affiche la grille pour un projet créé avant les patrons écrits (champ absent)', () => {
+    expect(showsChart(make())).toBe(true)
+  })
+})
+
+describe('touchProject', () => {
+  it('marque le projet comme le dernier utilisé, sans toucher au reste', () => {
+    const project = make({ updatedAt: 1000 })
+    expect(touchProject(project, 5000)).toEqual({ ...project, updatedAt: 5000 })
+  })
+
+  it('ne recule jamais la date, et rend le même projet quand rien ne change', () => {
+    const project = make({ updatedAt: 9000 })
+    expect(touchProject(project, 5000)).toBe(project)
   })
 })

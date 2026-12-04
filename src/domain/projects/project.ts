@@ -5,6 +5,7 @@
  */
 import type { MagicMarker, Overrides } from '../charts'
 import { createTracker, type TrackerState } from '../counters'
+import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
 
@@ -16,6 +17,10 @@ export interface Project {
   readonly overrides: Overrides
   readonly showRunCounts: boolean
   readonly rowMode: RowMarkerMode
+  /** `false` pour un patron écrit, sans grille. Absent (projets antérieurs) = avec grille : voir `showsChart`. */
+  readonly hasChart?: boolean
+  /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
+  readonly sections?: readonly Section[]
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -60,6 +65,38 @@ export function createProject(params: {
 }
 
 /**
+ * Patron écrit (sans grille) : un seul rang suivi sur la somme des rangs des sections. Un patron
+ * en texte n'a pas de colonnes : `totalStitches` vaut 1 pour rester dans les règles du moteur.
+ */
+export function createWrittenProject(params: {
+  id: string
+  name: string
+  sections: readonly Section[]
+  now: number
+}): Project {
+  if (params.sections.length === 0) throw new RangeError('Un patron écrit a besoin d’au moins une section')
+  if (new Set(params.sections.map((section) => section.id)).size !== params.sections.length) {
+    throw new RangeError('Deux sections ont le même identifiant')
+  }
+  const totalRows = totalRowsOf(params.sections)
+  if (totalRows > MAX_TOTAL_ROWS) throw new RangeError(`Un patron ne dépasse pas ${MAX_TOTAL_ROWS} rangs au total`)
+  return {
+    ...createProject({
+      id: params.id,
+      name: params.name,
+      totalRows,
+      totalStitches: 1,
+      now: params.now,
+    }),
+    hasChart: false,
+    sections: params.sections,
+  }
+}
+
+/** Les projets créés avant les patrons écrits n'ont pas le champ : ils ont une grille. */
+export const showsChart = (project: Project): boolean => project.hasChart !== false
+
+/**
  * Applique un changement. Renvoie le même projet quand rien ne change : l'appelant n'a alors
  * rien à écrire. La date de modification ne recule jamais.
  */
@@ -71,6 +108,11 @@ export function updateProject(project: Project, patch: ProjectPatch, now: number
   )
   if (!changed) return project
   return { ...project, ...cleaned, updatedAt: Math.max(project.updatedAt, now) }
+}
+
+/** Ouvrir un projet en fait le plus récent : c'est celui que l'on retrouve au prochain démarrage. */
+export function touchProject(project: Project, now: number): Project {
+  return now > project.updatedAt ? { ...project, updatedAt: now } : project
 }
 
 /** Fusion d'un fichier de sauvegarde : par projet, le dernier `updatedAt` gagne (ADR-0005). */

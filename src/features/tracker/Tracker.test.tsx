@@ -332,6 +332,34 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
     await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.row).toBe(2))
   })
 
+  it('modifie le nom et les sections : le total, la section affichée et le stockage suivent', async () => {
+    const { user, repository } = await openWritten(25)
+    await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+    await user.clear(screen.getByLabelText('Nom du projet'))
+    await user.type(screen.getByLabelText('Nom du projet'), 'Skratstillet')
+    await user.clear(screen.getByLabelText('Nom de la section 2'))
+    await user.type(screen.getByLabelText('Nom de la section 2'), 'Tronc')
+    await user.clear(screen.getByLabelText('Rangs de la section 2'))
+    await user.type(screen.getByLabelText('Rangs de la section 2'), '80')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Rang 25/ })).toHaveTextContent('/ 100')
+    expect(screen.getByText('Tronc')).toBeInTheDocument()
+    expect(screen.getByText('rang 5 sur 80')).toBeInTheDocument()
+    await waitFor(async () => {
+      const saved = await repository.get('ecrit')
+      expect(saved?.name).toBe('Skratstillet')
+      expect(saved?.tracker.totalRows).toBe(100)
+    })
+  })
+
+  it('rend le focus au bouton « Modifier le projet » après l’enregistrement', async () => {
+    const { user } = await openWritten()
+    await user.click(screen.getByRole('button', { name: 'Modifier le projet' }))
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(screen.getByRole('button', { name: 'Modifier le projet' })).toHaveFocus()
+  })
+
   it('garde les compteurs et la zone du PDF', async () => {
     await openWritten()
     expect(screen.getByRole('region', { name: 'Compteurs' })).toBeInTheDocument()
@@ -340,6 +368,11 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
 })
 
 describe('<Tracker /> — projets', () => {
+  it('ne propose pas de modifier les sections d’un projet à grille', async () => {
+    await setup()
+    expect(screen.queryByRole('button', { name: 'Modifier le projet' })).not.toBeInTheDocument()
+  })
+
   it('ouvre le projet demandé plutôt que le plus récent', async () => {
     const repository = new MemoryProjectRepository()
     await repository.save(createProject({ id: 'vieux', name: 'Ancien', totalRows: 30, totalStitches: 10, now: 1 }))

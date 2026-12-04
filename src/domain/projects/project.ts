@@ -64,6 +64,17 @@ export function createProject(params: {
   }
 }
 
+/** Total de rangs d'un patron écrit ; refuse ce que la création ou la sauvegarde ne saurait relire. */
+function checkedTotalRows(sections: readonly Section[]): number {
+  if (sections.length === 0) throw new RangeError('Un patron écrit a besoin d’au moins une section')
+  if (new Set(sections.map((section) => section.id)).size !== sections.length) {
+    throw new RangeError('Deux sections ont le même identifiant')
+  }
+  const totalRows = totalRowsOf(sections)
+  if (totalRows > MAX_TOTAL_ROWS) throw new RangeError(`Un patron ne dépasse pas ${MAX_TOTAL_ROWS} rangs au total`)
+  return totalRows
+}
+
 /**
  * Patron écrit (sans grille) : un seul rang suivi sur la somme des rangs des sections. Un patron
  * en texte n'a pas de colonnes : `totalStitches` vaut 1 pour rester dans les règles du moteur.
@@ -74,12 +85,7 @@ export function createWrittenProject(params: {
   sections: readonly Section[]
   now: number
 }): Project {
-  if (params.sections.length === 0) throw new RangeError('Un patron écrit a besoin d’au moins une section')
-  if (new Set(params.sections.map((section) => section.id)).size !== params.sections.length) {
-    throw new RangeError('Deux sections ont le même identifiant')
-  }
-  const totalRows = totalRowsOf(params.sections)
-  if (totalRows > MAX_TOTAL_ROWS) throw new RangeError(`Un patron ne dépasse pas ${MAX_TOTAL_ROWS} rangs au total`)
+  const totalRows = checkedTotalRows(params.sections)
   return {
     ...createProject({
       id: params.id,
@@ -90,6 +96,36 @@ export function createWrittenProject(params: {
     }),
     hasChart: false,
     sections: params.sections,
+  }
+}
+
+const SEPARATOR = String.fromCharCode(0)
+const sectionsKey = (sections: readonly Section[]): string =>
+  sections.map((section) => [section.id, section.name, section.rows].join(SEPARATOR)).join(SEPARATOR + SEPARATOR)
+
+/**
+ * Modifie le nom et les sections d'un patron écrit. Le rang suivi est un numéro sur tout le patron : il ne
+ * bouge pas quand on change les sections (sauf s'il dépasse le nouveau total, alors le dernier rang). Les
+ * compteurs sont conservés. Même projet en retour quand rien ne change ; la date ne recule jamais.
+ */
+export function editWrittenProject(
+  project: Project,
+  changes: { readonly name: string; readonly sections: readonly Section[] },
+  now: number,
+): Project {
+  if (showsChart(project)) throw new RangeError('Seul un patron écrit a des sections')
+  const totalRows = checkedTotalRows(changes.sections)
+  const name = changes.name.trim() || project.name
+  const { tracker } = project
+  if (name === project.name && totalRows === tracker.totalRows && sectionsKey(changes.sections) === sectionsKey(project.sections ?? [])) {
+    return project
+  }
+  return {
+    ...project,
+    name,
+    sections: changes.sections,
+    tracker: { ...tracker, totalRows, row: Math.min(tracker.row, totalRows) },
+    updatedAt: Math.max(project.updatedAt, now),
   }
 }
 

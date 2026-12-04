@@ -84,6 +84,13 @@ describe('useProject', () => {
     await waitFor(async () => expect((await repository.get('p1'))?.rowMode).toBe('inverted'))
   })
 
+  it('enregistre une modification calculée sur le projet courant, avec l’heure du moment', async () => {
+    const { repository, result } = setup()
+    await ready(result)
+    act(() => result.current.change((project, at) => ({ ...project, name: 'Renommé', updatedAt: at })))
+    await waitFor(async () => expect(await repository.get('p1')).toMatchObject({ name: 'Renommé', updatedAt: 5000 }))
+  })
+
   it("n'écrit rien quand l'événement ne change rien", async () => {
     const repository = new MemoryProjectRepository()
     const save = vi.spyOn(repository, 'save')

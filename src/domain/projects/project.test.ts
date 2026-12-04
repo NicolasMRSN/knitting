@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createProject, createWrittenProject, mergeProjects, showsChart, touchProject, updateProject, type Project } from './project'
+import { createProject, createWrittenProject, editWrittenProject, mergeProjects, showsChart, touchProject, updateProject, type Project } from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -142,6 +142,80 @@ describe('createWrittenProject — taille maximale', () => {
   it('refuse un total de rangs que la sauvegarde ne saurait relire', () => {
     const half = (id: string) => ({ id, name: id, rows: 6000 })
     expect(() => createWrittenProject({ id: 'p', name: 'Trop', sections: [half('a'), half('b')], now: 1 })).toThrow(RangeError)
+  })
+})
+
+describe('editWrittenProject (modifier un patron écrit)', () => {
+  const sections = [
+    { id: 's1', name: 'Bas devant', rows: 20 },
+    { id: 's2', name: 'Corps', rows: 100 },
+  ]
+  const written = (row = 1) => {
+    const base = createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+    return { ...base, tracker: { ...base.tracker, row, stitch: 1 } }
+  }
+
+  it('renomme le projet et les sections, et recalcule le total, sans bouger le rang', () => {
+    const edited = editWrittenProject(
+      written(30),
+      { name: ' Pull Skratstillet ', sections: [{ id: 's1', name: 'Bas', rows: 25 }, sections[1] as (typeof sections)[number]] },
+      5000,
+    )
+    expect(edited.name).toBe('Pull Skratstillet')
+    expect(edited.sections?.map((section) => section.name)).toEqual(['Bas', 'Corps'])
+    expect(edited.tracker).toMatchObject({ row: 30, totalRows: 125 })
+    expect(edited.updatedAt).toBe(5000)
+  })
+
+  it('garde les compteurs et le reste du projet', () => {
+    const base = written()
+    const counter = { id: 'c1', kind: 'manual' as const, name: 'Torsades', startRow: 1, value: 3 }
+    const project = { ...base, tracker: { ...base.tracker, counters: [counter] } }
+    const edited = editWrittenProject(project, { name: 'Pull', sections: [{ id: 's9', name: 'Tout', rows: 50 }] }, 2000)
+    expect(edited.tracker.counters).toEqual([counter])
+    expect(edited.id).toBe('w1')
+    expect(edited.hasChart).toBe(false)
+  })
+
+  it('ramène le rang sur le dernier quand on raccourcit le patron en dessous', () => {
+    const edited = editWrittenProject(written(110), { name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }] }, 2000)
+    expect(edited.tracker).toMatchObject({ row: 40, totalRows: 40 })
+  })
+
+  it('rend le même projet quand rien ne change, et ne recule jamais la date', () => {
+    const project = written()
+    expect(editWrittenProject(project, { name: 'Pull', sections }, 5000)).toBe(project)
+    const renamed = editWrittenProject({ ...project, updatedAt: 9000 }, { name: 'Autre', sections }, 5000)
+    expect(renamed.updatedAt).toBe(9000)
+  })
+
+  it('voit un changement qui ne touche qu’une section, ni le nom ni le total', () => {
+    const renamed = [{ id: 's1', name: 'Bas', rows: 20 }, sections[1] as (typeof sections)[number]]
+    const edited = editWrittenProject(written(), { name: 'Pull', sections: renamed }, 3000)
+    expect(edited.sections?.[0]?.name).toBe('Bas')
+    expect(edited.updatedAt).toBe(3000)
+  })
+
+  it('garde l’ancien nom quand le nouveau est vide', () => {
+    expect(editWrittenProject(written(), { name: '   ', sections }, 2000).name).toBe('Pull')
+  })
+
+  it('refuse un patron sans section, des identifiants en double ou un total trop grand', () => {
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [] }, 2000)).toThrow(RangeError)
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [...sections, ...sections] }, 2000)).toThrow(RangeError)
+    const half = (id: string) => ({ id, name: id, rows: 6000 })
+    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [half('a'), half('b')] }, 2000)).toThrow(RangeError)
+  })
+
+  it('accepte un patron écrit dont les sections n’ont pas été enregistrées', () => {
+    const bare = { ...createProject({ id: 'w2', name: 'Sans', totalRows: 120, totalStitches: 1, now: 1000 }), hasChart: false }
+    const edited = editWrittenProject(bare, { name: 'Sans', sections }, 2000)
+    expect(edited.sections).toEqual(sections)
+    expect(edited.tracker.totalRows).toBe(120)
+  })
+
+  it('refuse un projet avec grille : ses rangs viennent de la grille, pas de sections', () => {
+    expect(() => editWrittenProject(make(), { name: 'x', sections }, 2000)).toThrow(RangeError)
   })
 })
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { locateSection, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -18,6 +18,7 @@ import type { PdfEngine } from '../pdf-viewer/pdfEngine'
 import { useClips } from '../pdf-viewer/useClips'
 import { useStrokes } from '../pdf-viewer/useStrokes'
 import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
+import { EditProjectSheet } from '../projects/EditProjectSheet'
 import { useProject } from './useProject'
 
 const NEXT_MODE: Record<RowMarkerMode, RowMarkerMode> = { band: 'inverted', inverted: 'off', off: 'band' }
@@ -27,7 +28,7 @@ const MODE_ICON: Record<RowMarkerMode, string> = { band: '◐', inverted: '◑',
 const NO_MARKERS: readonly MagicMarker[] = []
 const NO_OVERRIDES: Overrides = {}
 
-type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | null
+type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'project' } | null
 
 interface TrackerProps {
   readonly repository: ProjectRepository
@@ -42,7 +43,7 @@ interface TrackerProps {
 
 /** Suivi : rang −/＋, grille zoomable avec marqueur de rang et colonne. Tout est enregistré à chaque tap. */
 export function Tracker({ repository, documentRepository, pdfEngine, projectId, onProjectLoaded, onShowProjects }: TrackerProps) {
-  const { project, saveError, dispatch, patch, replace } = useProject(repository, createDemoProject, undefined, projectId)
+  const { project, saveError, dispatch, patch, change, replace } = useProject(repository, createDemoProject, undefined, projectId)
   const loadedId = project?.id
   useEffect(() => {
     if (loadedId !== undefined) onProjectLoaded?.(loadedId)
@@ -121,6 +122,11 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
               {MODE_ICON[rowMode]} {MODE_LABEL[rowMode]}
             </button>
           </>
+        )}
+        {!hasChart && (
+          <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
+            ✎
+          </button>
         )}
         {onShowProjects && (
           <button type="button" className="mode-button" aria-label="Mes projets" onClick={onShowProjects}>
@@ -227,6 +233,13 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             dispatch({ type: 'ADD_COUNTER', counter })
             closeSheet()
           }}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet?.kind === 'project' && !hasChart && (
+        <EditProjectSheet
+          project={project}
+          onSave={(changes) => change((current, at) => editWrittenProject(current, changes, at))}
           onClose={closeSheet}
         />
       )}

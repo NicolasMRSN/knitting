@@ -14,6 +14,8 @@ export interface ProjectApi {
   readonly saveError: string | null
   readonly dispatch: (event: TrackerEvent) => void
   readonly patch: (patch: ProjectPatch) => void
+  /** Applique une modification calculée sur le projet courant (`now` : l'heure du changement). Même projet en retour : rien à écrire. */
+  readonly change: (update: (project: Project, now: number) => Project) => void
   /** Remplace le projet affiché (après une importation). */
   readonly replace: (project: Project) => void
 }
@@ -97,7 +99,15 @@ export function useProject(
     [now],
   )
 
+  const change = useCallback(
+    (update: (current: Project, at: number) => Project) => {
+      const at = now()
+      setProject((current) => current && update(current, at))
+    },
+    [now],
+  )
+
   const replace = useCallback((next: Project) => setProject(next), [])
 
-  return { project, saveError, dispatch, patch, replace }
+  return { project, saveError, dispatch, patch, change, replace }
 }

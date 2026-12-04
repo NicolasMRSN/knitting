@@ -14,7 +14,8 @@ Beaucoup de patrons n'ont aucune grille : le vrai patron d'essai (un pull en tex
 - Un patron écrit a une liste de **sections** (`id`, `name`, `rows`). Le suivi garde **un seul rang pour tout le projet**, de 1 à la somme des rangs des sections (`createWrittenProject`) ; `totalStitches` vaut 1 pour rester dans les règles du moteur. Les sections ne servent qu'à dire où l'on en est (`locateSection` : « Corps · rang 12 sur 100 ») : rien à remettre à zéro d'une section à l'autre, rien à ajouter au moteur, les compteurs et rappels fonctionnent tels quels.
 - Sans grille, l'écran de suivi n'affiche ni grille, ni colonne, ni marqueur de rang, ni marqueurs magiques : la zone du PDF prend la place libre (le bouton de taille disparaît).
 - Plusieurs projets : liste (ouvrir, nouveau, supprimer en deux appuis avec son PDF, ses captures et ses gribouillis). Ouvrir un projet en fait le plus récent, donc celui que l'on retrouve au prochain démarrage. Le projet affiché ne se supprime pas.
-- Création : un nom, un PDF facultatif (vérifié avant de créer quoi que ce soit), des sections avec leur nombre de rangs (entiers de 1 à 9 999).
+- Création : un nom, un PDF facultatif (vérifié avant de créer quoi que ce soit), des sections avec leur nombre de rangs (entiers de 1 à 10 000, total compris).
+- Modification (✎ dans l'en-tête, patron écrit seulement) : nom et sections, via `editWrittenProject`. Le rang suivi est un numéro sur tout le patron : il **ne bouge pas** quand on change les sections (insérer une section avant le rang en cours déplace donc la position affichée « dans la section »), sauf s'il dépasse le nouveau total, auquel cas il passe au dernier rang (la feuille le dit avant d'enregistrer). Les compteurs sont conservés. Seul le projet affiché se modifie : le suivi reste monté sous la liste des projets et écraserait une modification faite ailleurs.
 - Le projet de démonstration a un **identifiant fixe** : la première lecture peut tourner deux fois de suite (StrictMode) et créait deux projets.
 
 ## Alternatives Considered
@@ -32,7 +33,7 @@ Beaucoup de patrons n'ont aucune grille : le vrai patron d'essai (un pull en tex
 - Le même écran de suivi sert aux deux types de patron.
 
 ### Negative
-- Les sections ne sont pas modifiables après la création (à venir) ; se tromper impose de recréer le projet.
+- Un projet à grille ne se renomme pas encore (le nom n'apparaît que dans la liste).
 
 ### Risks
 - Un patron écrit en répétitions (« tricoter jusqu'à 40 cm ») ne se compte pas en rangs : le nombre de rangs saisi est alors une estimation, et le compteur « manuel » reste l'outil adapté.

@@ -43,6 +43,27 @@ describe('<App />', () => {
       expect(await screen.findByRole('heading', { name: /Rang 1/ })).toBeInTheDocument()
     })
 
+    it('garde le suivi tel quel pendant qu’on regarde la liste : rien n’est perdu au retour', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('heading', { name: /Rang 1/ })
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Torsades')
+      await user.click(screen.getByRole('button', { name: 'Mes projets' }))
+      await screen.findByRole('heading', { name: 'Mes projets' })
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      expect(await screen.findByRole('textbox', { name: 'Nom' })).toHaveValue('Torsades')
+    })
+
+    it('remet le focus sur « Mes projets » en revenant au suivi', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('heading', { name: /Rang 1/ })
+      await user.click(screen.getByRole('button', { name: 'Mes projets' }))
+      await user.click(await screen.findByRole('button', { name: 'Fermer' }))
+      expect(await screen.findByRole('button', { name: 'Mes projets' })).toHaveFocus()
+    })
+
     it('crée un patron écrit, le suit sans grille, puis retrouve l’autre projet dans la liste', async () => {
       const user = userEvent.setup()
       render(<App />)

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createDefaultDocumentRepository, createDefaultRepository } from './data/defaultRepository'
 import { createWrittenProject } from './domain/projects'
 import { importPdf } from './features/pdf-viewer/importPdf'
@@ -11,14 +11,26 @@ import { useServiceWorker } from './pwa/useServiceWorker'
 
 const PROJECT_NOT_SAVED = "Impossible d'enregistrer ce projet : le stockage de l'appareil est indisponible ou plein."
 
-/** Écran affiché : le suivi (d'un projet précis, sinon le plus récent), la liste des projets, ou la création. */
-type View = { readonly kind: 'tracker'; readonly projectId?: string | undefined } | { readonly kind: 'projects' } | { readonly kind: 'new' }
+/** Écran affiché : le suivi, la liste des projets, ou la création. */
+type View = 'tracker' | 'projects' | 'new'
 
 export function App() {
   const [repository] = useState(createDefaultRepository)
   const [documentRepository] = useState(createDefaultDocumentRepository)
   const serviceWorker = useServiceWorker()
-  const [view, setView] = useState<View>({ kind: 'tracker' })
+  const [view, setView] = useState<View>('tracker')
+  // Projet que le suivi affiche (absent : le plus récent). Le suivi reste monté pendant qu'on regarde la liste :
+  // la page du PDF, le dessin en cours ou une feuille ouverte sont encore là au retour.
+  const [openId, setOpenId] = useState<string | undefined>(undefined)
+  const trackerRef = useRef<HTMLDivElement>(null)
+  const previousView = useRef<View>('tracker')
+  // Au retour au suivi, le bouton qui a ouvert la liste reprend le focus (celui de la liste a disparu).
+  useEffect(() => {
+    if (view === 'tracker' && previousView.current !== 'tracker') {
+      trackerRef.current?.querySelector<HTMLElement>('[aria-label="Mes projets"]')?.focus()
+    }
+    previousView.current = view
+  }, [view])
   // Projet affiché dans le suivi : la liste le marque « ouvert », et « Fermer » y revient.
   const [currentId, setCurrentId] = useState<string | undefined>(undefined)
 
@@ -38,7 +50,8 @@ export function App() {
         if (documentId) await documentRepository.remove(documentId).catch(() => undefined)
         return PROJECT_NOT_SAVED
       }
-      setView({ kind: 'tracker', projectId: id })
+      setOpenId(id)
+      setView('tracker')
       return null
     },
     [repository, documentRepository],
@@ -46,28 +59,32 @@ export function App() {
 
   return (
     <main>
-      {view.kind === 'tracker' && (
+      <div ref={trackerRef} hidden={view !== 'tracker'}>
         <Tracker
-          key={view.projectId ?? 'latest'}
+          key={openId ?? 'latest'}
           repository={repository}
           documentRepository={documentRepository}
           pdfEngine={pdfjsEngine}
-          projectId={view.projectId}
+          projectId={openId}
           onProjectLoaded={setCurrentId}
-          onShowProjects={() => setView({ kind: 'projects' })}
+          onShowProjects={() => setView('projects')}
         />
-      )}
-      {view.kind === 'projects' && (
+      </div>
+      {view === 'projects' && (
         <ProjectsScreen
           repository={repository}
           documentRepository={documentRepository}
           currentId={currentId}
-          onOpen={(projectId) => setView({ kind: 'tracker', projectId })}
-          onNew={() => setView({ kind: 'new' })}
-          onClose={() => setView({ kind: 'tracker', projectId: currentId })}
+          onOpen={(projectId) => {
+            // Le projet déjà affiché garde son suivi monté ; un autre le remplace.
+            if (projectId !== currentId) setOpenId(projectId)
+            setView('tracker')
+          }}
+          onNew={() => setView('new')}
+          onClose={() => setView('tracker')}
         />
       )}
-      {view.kind === 'new' && <NewProjectScreen onCreate={createProject} onClose={() => setView({ kind: 'projects' })} />}
+      {view === 'new' && <NewProjectScreen onCreate={createProject} onClose={() => setView('projects')} />}
       <PwaStatus {...serviceWorker} />
     </main>
   )

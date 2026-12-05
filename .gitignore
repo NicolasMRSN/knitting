@@ -23,3 +23,7 @@ docs/mockups/*.apply-*
 Thumbs.db
 .idea/
 .vscode/
+
+# Playwright
+test-results/
+playwright-report/

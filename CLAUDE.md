@@ -20,6 +20,7 @@ Application web progressive, **local-first et hors ligne**, qui joue le rôle de
 | Gribouillis | `Stroke` | Trait à main levée sur une page du PDF (coordonnées normalisées 0–1, palette fermée, gomme au trait) ; couche à part, même pour une capture (ADR-0003) |
 | Patron écrit, section | `hasChart: false`, `Section` | Projet sans grille : un seul rang sur la somme des rangs des sections, qui ne servent qu'à dire où l'on en est (ADR-0011) |
 | Grille du PDF | `PageGrid` (`Project.pageGrid`) | Diagramme repéré sur une page du PDF d'un patron écrit : cadre en fractions de la page, colonnes, rangs (rang 1 en bas, colonne 1 à droite). Le PDF reste l'image : on surligne le rang et marque la colonne, sans reconnaître les symboles. Détection = proposition, validée ou corrigée à la main (ADR-0007) |
+| Lecture | `Project.reading` | Où l'on en est dans les PDF : PDF, page et capture regardés, retrouvés à la réouverture du projet. Écrite dès que le PDF est ouvert ; un PDF disparu est ignoré |
 
 ## Stack (voir `docs/adr/`)
 
@@ -33,8 +34,9 @@ src/
   data/          Dexie (schéma, migrations, repositories), import/export JSON
   features/      une feature = un dossier (tracker, counters, pdf-viewer, annotations, ravelry, tools…)
   ui/            composants génériques accessibles + design tokens
-  workers/       détection de grilles, rendu lourd
-server/          proxy Ravelry (secrets serveur uniquement)
+  workers/       détection de grilles (Web Worker, repli sur le fil principal)
+server/          proxy Ravelry (secrets serveur uniquement), gestionnaire pur testé
+e2e/             tests Playwright (suivi, patron écrit, détection de grille, hors ligne)
 docs/adr/        décisions d'architecture
 docs/mockups/    maquettes HTML (playground ui-canvas)
 ```
@@ -56,9 +58,10 @@ Règle de dépendance : `ui` → `features` → `domain` ; `data` implémente de
 ## Commandes
 
 ```
-npm run dev            # serveur de dev Vite (le proxy Ravelry arrivera avec server/)
+npm run dev            # serveur de dev Vite (le proxy Ravelry vit dans server/, voir server/README.md)
+                       # VITE_RAVELRY_PROXY_URL / VITE_DROPBOX_APP_KEY (publiques) activent Ravelry et Dropbox dans « Mes projets »
 npm test               # Vitest (unitaires + composants) ; npm run test:coverage pour la couverture
-npm run test:e2e       # Playwright (à venir)
+npm run test:e2e       # Playwright sur le build (Chrome du poste) : suivi, patron écrit + PDF, hors ligne
 npm run lint && npm run typecheck && npm run build
 ```
 

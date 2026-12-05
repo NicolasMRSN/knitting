@@ -89,6 +89,12 @@ const pageGridSchema = z
     { message: 'la grille du PDF est invalide' },
   )
 
+const readingSchema = z.object({
+  documentId: z.string().min(1),
+  page: z.int().min(1).max(MAX_PAGES),
+  clipId: z.string().min(1).exactOptional(),
+})
+
 const projectSchema = z
   .object({
     id: z.string().min(1),
@@ -102,6 +108,7 @@ const projectSchema = z
     hasChart: z.boolean().exactOptional(),
     sections: z.array(sectionSchema).exactOptional(),
     pageGrid: pageGridSchema.exactOptional(),
+    reading: readingSchema.exactOptional(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })

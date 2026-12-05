@@ -46,3 +46,10 @@ Résolution de conflits : par projet, dernier `updatedAt` gagnant pour les champ
 
 ### Risks
 - Utilisateurs qui oublient d'exporter : rappel périodique et indicateur « dernière sauvegarde ».
+
+## Implementation notes
+
+- **Couche Dropbox (2026-12-04)** : `SyncProvider` (`list`, `upload`, `download`) et `SyncError` sont déclarés dans `src/domain/sync/` ; les noms de fichier sont contrôlés (`checkRemoteName`). `src/features/dropbox/` implémente OAuth 2 PKCE (challenge S256, contrôle de `state`, jeton de rafraîchissement, un seul rafraîchissement à la fois) et le fournisseur Dropbox (liste paginée, dépôt avec remplacement, téléchargement). Aucune clé d'application n'est versionnée.
+- **Écran Dropbox (maquette `docs/mockups/ravelry-dropbox.html`)** : « Sauvegarde Dropbox » dans « Mes projets » (`src/features/dropbox/DropboxScreen.tsx`), uniquement si `VITE_DROPBOX_APP_KEY` est renseignée (clé publique : PKCE, aucun secret) ; grisé hors ligne. Rien n'est automatique : « Sauvegarder maintenant » dépose `knitting-sauvegarde-AAAA-MM-JJ.json` dans le dossier de l'application, « Restaurer » fusionne sans rien supprimer (le plus récent gagne, comme l'import manuel), « Ajouter au projet » importe un PDF du dossier dans le projet ouvert. Un rappel s'affiche après 14 jours sans sauvegarde (`needsBackupReminder`, date gardée sur l'appareil). Création et restauration de la sauvegarde sont partagées avec l'export/import manuel (`src/features/backup/backupService.ts`). Le retour d'autorisation est traité au démarrage (`useDropboxReturn`) ; l'URL de retour est `origin + BASE_URL` et doit être déclarée dans l'application Dropbox.
+- **À faire** : créer l'application Dropbox (dossier d'application), déclarer l'URL de retour, tester sur un iPhone (le retour d'autorisation d'une PWA installée peut sortir du mode autonome) ; l'écran ne transmet pas encore le tap en attente du suivi à la sauvegarde.
+- La sauvegarde JSON manuelle reste le filet de sécurité principal.

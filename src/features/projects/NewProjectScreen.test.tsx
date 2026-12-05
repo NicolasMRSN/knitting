@@ -126,3 +126,18 @@ describe('<NewProjectScreen />', () => {
     expect(create).not.toHaveBeenCalled()
   })
 })
+
+describe('<NewProjectScreen /> — nom proposé (Ravelry)', () => {
+  it('démarre avec le nom du patron choisi, que l’on peut encore changer', async () => {
+    const create = vi.fn(async (): Promise<string | null> => null)
+    const user = userEvent.setup()
+    render(<NewProjectScreen initialName="Skratstillet Pullover" onCreate={create} onClose={vi.fn()} />)
+    const name = screen.getByLabelText('Nom du projet')
+    expect(name).toHaveValue('Skratstillet Pullover')
+    await user.type(name, ' (bleu)')
+    await user.type(screen.getByLabelText('Nom de la section 1'), 'Corps')
+    await user.type(screen.getByLabelText('Rangs de la section 1'), '40')
+    await user.click(submit())
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Skratstillet Pullover (bleu)' }))
+  })
+})

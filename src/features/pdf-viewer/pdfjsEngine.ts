@@ -13,7 +13,14 @@ export const pdfjsEngine: PdfEngine = {
     pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
     // pdf.js transfère le tampon à son worker : on lui en donne une copie, `data` reste intact.
     const loading = pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) })
-    const document = await loading.promise
+    let document: Awaited<typeof loading.promise>
+    try {
+      document = await loading.promise
+    } catch (error) {
+      // Fichier illisible : sans cela le worker reste chargé pour un PDF qu'on n'ouvrira jamais.
+      void loading.destroy()
+      throw error
+    }
 
     // pdf.js refuse deux rendus simultanés sur un même canvas : on enchaîne, l'ancien étant annulé d'abord.
     const queue = new WeakMap<HTMLCanvasElement, Promise<void>>()

@@ -39,6 +39,19 @@ describe('usePatternPdf', () => {
     expect(result.current.documents.map((document) => document.name)).toEqual(['semaine1', 'semaine2'])
   })
 
+  it('ouvre de préférence le PDF demandé, et retombe sur le dernier s’il a disparu', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.add(createDocument({ id: 'a', projectId: 'p1', fileName: 'semaine1.pdf', pageCount: 2, now: 1 }), fakePdfBytes(2))
+    await repository.add(createDocument({ id: 'b', projectId: 'p1', fileName: 'semaine2.pdf', pageCount: 4, now: 2 }), fakePdfBytes(4))
+    const engine = fakePdfEngine()
+    const preferred = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine, preferredId: 'a' }))
+    await waitFor(() => expect(preferred.result.current.status).toBe('ready'))
+    expect(preferred.result.current.selected?.id).toBe('a')
+    const missing = renderHook(() => usePatternPdf({ projectId: 'p1', repository, engine, preferredId: 'disparu' }))
+    await waitFor(() => expect(missing.result.current.status).toBe('ready'))
+    expect(missing.result.current.selected?.id).toBe('b')
+  })
+
   it('ajoute un PDF : il est enregistré, sélectionné et ouvert', async () => {
     const { result, repository } = await setup()
     await act(() => result.current.addFile(file('chale.pdf', 3)))

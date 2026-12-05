@@ -45,3 +45,11 @@ La spec veut une connexion à Ravelry pour récupérer des patrons. Les identifi
 - Conditions d'utilisation de l'API Ravelry et téléchargement de PDF achetés : à vérifier avant toute fonction « récupérer mes PDF ».
 - Clé partagée = quotas partagés pour tous les utilisateurs de l'instance : cache et rate limit.
 - Les identifiants ont été échangés en clair dans une conversation : **les régénérer** avant une mise en production.
+
+## Implementation notes
+
+- **Proxy** (`server/ravelry.ts`, 2026-12-04) : gestionnaire pur `Request → Response` (fetch et horloge injectés), déployable sur un Worker de type Cloudflare via `server/worker.ts` ; mode d'emploi dans `server/README.md`. Lecture seule : `GET` sur la recherche et le détail d'un patron, liste blanche de chemins et de paramètres (requête ≤ 200 caractères, `page_size` ≤ 50, tris et métiers fermés), 30 requêtes par minute et par client, cache de 5 minutes (200 entrées). Les erreurs ne contiennent jamais d'identifiants. Les identifiants ne vivent que dans les variables du proxy.
+- **Client** (`src/features/ravelry/ravelryClient.ts`) : valide les réponses avec zod, n'accepte que des photos en https et reconstruit le lien Ravelry à partir d'un permalien sûr ou de l'identifiant. L'interface `PatternSource` est déclarée dans `src/domain/patternsource/`.
+- **Écran (2026-12-04, maquette `docs/mockups/ravelry-dropbox.html`)** : « Trouver un patron sur Ravelry » vit dans « Mes projets » (`src/features/ravelry/RavelryScreen.tsx`) : recherche paginée, fiche du patron, « Créer un projet avec ce nom ». Ravelry ne sert qu'à trouver un patron et pré-remplir le nom du projet : le PDF se télécharge sur Ravelry, l'application ne le récupère pas (clé en lecture seule). L'entrée n'apparaît que si `VITE_RAVELRY_PROXY_URL` est renseignée (URL publique du proxy, pas un secret) et se grise hors ligne.
+- **CORS** : quand le proxy est sur un autre domaine que l'application, `ALLOWED_ORIGIN` (une seule origine, jamais `*`) autorise ce site ; voir `server/README.md`.
+- **À faire** : déployer le proxy et essayer la recherche sur un vrai téléphone.

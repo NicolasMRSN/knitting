@@ -11,17 +11,19 @@ export class DexieDocumentRepository implements DocumentRepository {
 
   async listByProject(projectId: string): Promise<readonly PatternDocument[]> {
     const rows = await this.#db.documents.where('projectId').equals(projectId).toArray()
-    return rows
-      .map(({ id, projectId: owner, name, pageCount, addedAt }) => ({ id, projectId: owner, name, pageCount, addedAt }))
-      .sort((a, b) => a.addedAt - b.addedAt)
+    return rows.sort((a, b) => a.addedAt - b.addedAt)
   }
 
   async add(document: PatternDocument, data: ArrayBuffer): Promise<void> {
-    await this.#db.documents.put({ ...document, data })
+    // Une seule transaction : jamais un PDF sans ses octets, ni des octets sans PDF si l'écriture est interrompue.
+    await this.#db.transaction('rw', this.#db.documents, this.#db.documentData, async () => {
+      await this.#db.documentData.put({ id: document.id, data })
+      await this.#db.documents.put(document)
+    })
   }
 
   async data(id: string): Promise<ArrayBuffer | undefined> {
-    return (await this.#db.documents.get(id))?.data
+    return (await this.#db.documentData.get(id))?.data
   }
 
   async hasDocument(id: string): Promise<boolean> {
@@ -30,8 +32,9 @@ export class DexieDocumentRepository implements DocumentRepository {
 
   async remove(id: string): Promise<void> {
     // Une seule transaction : jamais de captures ni de traits orphelins si l'écriture est interrompue.
-    await this.#db.transaction('rw', this.#db.documents, this.#db.clips, this.#db.strokes, async () => {
+    await this.#db.transaction('rw', this.#db.documents, this.#db.documentData, this.#db.clips, this.#db.strokes, async () => {
       await this.#db.documents.delete(id)
+      await this.#db.documentData.delete(id)
       await this.#db.clips.where('documentId').equals(id).delete()
       await this.#db.strokes.where('documentId').equals(id).delete()
     })

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { createWrittenProject, type Project } from '../../domain/projects'
+import { createProject, createWrittenProject, type Project } from '../../domain/projects'
 import { EditProjectSheet } from './EditProjectSheet'
 
 function must<T>(value: T | undefined): T {
@@ -86,5 +86,28 @@ describe('<EditProjectSheet />', () => {
     await user.click(screen.getByRole('button', { name: 'Annuler' }))
     expect(onClose).toHaveBeenCalledOnce()
     expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+describe('<EditProjectSheet /> — projet à grille', () => {
+  const chartProject = createProject({ id: 'g1', name: 'Bonnet', totalRows: 48, totalStitches: 40, now: 1000 })
+
+  it('ne propose que le nom : pas de sections ni de total', () => {
+    render(<EditProjectSheet project={chartProject} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByLabelText('Nom du projet')).toHaveValue('Bonnet')
+    expect(screen.queryByRole('button', { name: 'Ajouter une section' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Total/)).not.toBeInTheDocument()
+  })
+
+  it('enregistre le nouveau nom, sans sections', async () => {
+    const onSave = vi.fn()
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    render(<EditProjectSheet project={chartProject} onSave={onSave} onClose={onClose} />)
+    await user.clear(screen.getByLabelText('Nom du projet'))
+    await user.type(screen.getByLabelText('Nom du projet'), 'Bonnet à torsades')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(onSave).toHaveBeenCalledWith({ name: 'Bonnet à torsades' })
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

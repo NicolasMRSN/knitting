@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { editWrittenProject, locateSection, setPageGrid, showsChart, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
+import { editWrittenProject, locateSection, setPageGrid, setReading, showsChart, updateProject, type ProjectRepository, type RowMarkerMode } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
 import { DEMO_CHART, createDemoProject } from '../chart/demoChart'
@@ -36,8 +36,8 @@ interface TrackerProps {
   readonly pdfEngine: PdfEngine
   /** Projet à ouvrir ; absent ou introuvable : le plus récent. */
   readonly projectId?: string | undefined
-  /** Le projet affiché est connu (chargé ou créé) : la liste des projets sait lequel est ouvert. */
-  readonly onProjectLoaded?: (id: string) => void
+  /** Le projet affiché est connu (chargé ou créé), et son nom quand il change : la liste sait lequel est ouvert, le titre de la page aussi. */
+  readonly onProjectLoaded?: (id: string, name: string) => void
   readonly onShowProjects?: () => void
 }
 
@@ -45,9 +45,10 @@ interface TrackerProps {
 export function Tracker({ repository, documentRepository, pdfEngine, projectId, onProjectLoaded, onShowProjects }: TrackerProps) {
   const { project, saveError, dispatch, patch, change, replace } = useProject(repository, createDemoProject, undefined, projectId)
   const loadedId = project?.id
+  const loadedName = project?.name
   useEffect(() => {
-    if (loadedId !== undefined) onProjectLoaded?.(loadedId)
-  }, [loadedId, onProjectLoaded])
+    if (loadedId !== undefined && loadedName !== undefined) onProjectLoaded?.(loadedId, loadedName)
+  }, [loadedId, loadedName, onProjectLoaded])
   const [sheet, setSheet] = useState<SheetState>(null)
   // Rappels acquittés : un état d'écran, sans intérêt une fois le rang passé (donc pas enregistré).
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -62,13 +63,35 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // Incrémenté après l'importation d'une sauvegarde qui a ajouté des PDF ou des captures : on les relit.
   const [attachmentsRevision, setAttachmentsRevision] = useState(0)
   // PDF du patron : la page regardée est retenue par PDF (tricot mystère : on passe de l'un à l'autre).
-  const pdf = usePatternPdf({ projectId: project?.id, repository: documentRepository, engine: pdfEngine, revision: attachmentsRevision })
+  const reading = project?.reading
+  const pdf = usePatternPdf({
+    projectId: project?.id,
+    repository: documentRepository,
+    engine: pdfEngine,
+    revision: attachmentsRevision,
+    preferredId: reading?.documentId,
+  })
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
   const [notesSize, setNotesSize] = useState<NotesSize>('small')
   // Captures de zone du PDF affiché ; la capture regardée remplace la page dans les notes (état d'écran).
   const clips = useClips({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
   const ink = useStrokes({ documentId: pdf.selected?.id, repository: documentRepository, revision: attachmentsRevision })
-  const [activeClipId, setActiveClipId] = useState<string | null>(null)
+  // Le choix de l'utilisatrice, rattaché au projet ; tant qu'elle n'a rien choisi, on reprend la capture de la dernière fois.
+  const [clipChoice, setClipChoice] = useState<{ readonly projectId: string; readonly clipId: string | null } | null>(null)
+  const selectedPdfId = pdf.selected?.id
+  const resumedClipId = reading && reading.documentId === selectedPdfId ? (reading.clipId ?? null) : null
+  const activeClipId = clipChoice && clipChoice.projectId === project?.id ? clipChoice.clipId : resumedClipId
+  const setActiveClipId = (clipId: string | null) => {
+    if (project) setClipChoice({ projectId: project.id, clipId })
+  }
+  const resumedPage = reading && reading.documentId === selectedPdfId ? reading.page : 1
+  const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? resumedPage, pdf.handle.pageCount) : 1
+  // On retient où l'on en est (PDF, page, capture) dès que le PDF du projet est ouvert.
+  const rememberable = project !== null && pdf.selected?.projectId === project.id && pdf.handle !== null
+  useEffect(() => {
+    if (!rememberable || selectedPdfId === undefined) return
+    change((current, at) => setReading(current, { documentId: selectedPdfId, page: pdfPage, ...(activeClipId ? { clipId: activeClipId } : {}) }, at))
+  }, [rememberable, selectedPdfId, pdfPage, activeClipId, change])
 
   if (!project) {
     return (
@@ -94,7 +117,6 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
-  const pdfPage = pdf.selected && pdf.handle ? clampPage(pages[pdf.selected.id] ?? 1, pdf.handle.pageCount) : 1
   const goToPage = (page: number) => {
     if (pdf.selected) setPages({ ...pages, [pdf.selected.id]: page })
     setActiveClipId(null)
@@ -131,11 +153,9 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             </button>
           </>
         )}
-        {!hasChart && (
-          <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
-            ✎
-          </button>
-        )}
+        <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
+          ✎
+        </button>
         {onShowProjects && (
           <button type="button" className="mode-button" aria-label="Mes projets" onClick={onShowProjects}>
             ☰
@@ -245,10 +265,12 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onClose={closeSheet}
         />
       )}
-      {sheet?.kind === 'project' && !hasChart && (
+      {sheet?.kind === 'project' && (
         <EditProjectSheet
           project={project}
-          onSave={(changes) => change((current, at) => editWrittenProject(current, changes, at))}
+          onSave={({ name, sections }) =>
+            change((current, at) => (sections ? editWrittenProject(current, { name, sections }, at) : updateProject(current, { name }, at)))
+          }
           onClose={closeSheet}
         />
       )}

@@ -45,3 +45,8 @@ Première tranche, validée sur maquette (`docs/mockups/chart-import.html`) :
 
 ### Risks
 - Faux positifs de détection : afficher la grille détectée en surimpression pour validation avant de l'utiliser, jamais d'activation silencieuse.
+
+## Implementation notes
+
+- **Détection hors du fil principal (2026-12-04)** : `src/workers/detectGrid.worker.ts` exécute la détection ; `detectInWorker` lui envoie l'image en niveaux de gris, attend au plus 10 s et retombe sur `detectGrid` sur le fil principal si le worker est absent, échoue ou ne répond pas. `proposeGrid` reste une proposition, jamais appliquée seule. Un test Playwright vérifie, sur le build, qu'une grille 8 × 6 tracée dans un PDF est proposée.
+- Toujours à faire : fusion de plusieurs grilles (`MergedChart`) et reconnaissance des symboles.

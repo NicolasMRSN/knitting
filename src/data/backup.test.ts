@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, PatternDocument, Stroke } from '../domain/documents'
 import { createPageGrid } from '../domain/pagegrid'
-import { createProject, createWrittenProject, setPageGrid, type Project } from '../domain/projects'
+import { createProject, createWrittenProject, setPageGrid, setReading, type Project } from '../domain/projects'
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
@@ -374,5 +374,29 @@ describe('grille repérée sur le PDF', () => {
   ])('refuse %s', (_name, change) => {
     const bad = { ...withGrid, pageGrid: { ...grid, ...change } }
     expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+})
+
+describe('lecture des PDF (page et capture regardées)', () => {
+  const project = (reading: unknown) => ({ ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }), reading })
+  const failure = (text: string) => {
+    const result = parseBackup(text)
+    if (result.ok) throw new Error('un fichier invalide a été accepté')
+    return result.error
+  }
+
+  it.each([{ documentId: 'd1', page: 4, clipId: 'c1' }, { documentId: 'd1', page: 1 }])('relit la lecture %j avec le projet', (reading) => {
+    const saved = setReading(createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }), reading, 2000)
+    expect(parseBackup(serializeBackup([saved], 5000))).toEqual({ ok: true, projects: [saved], documents: [], clips: [], strokes: [] })
+  })
+
+  it.each([
+    ['sans PDF', { documentId: '', page: 1 }],
+    ['une page 0', { documentId: 'd1', page: 0 }],
+    ['une page décimale', { documentId: 'd1', page: 1.5 }],
+    ['une page démesurée', { documentId: 'd1', page: 10_001 }],
+    ['une capture vide', { documentId: 'd1', page: 1, clipId: '' }],
+  ])('refuse %s', (_name, reading) => {
+    expect(failure(envelope({ projects: [project(reading)] }))).toMatch(/Projet 1/)
   })
 })

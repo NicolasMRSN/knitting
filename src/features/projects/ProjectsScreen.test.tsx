@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
 import { createDocument } from '../../domain/documents'
@@ -135,5 +135,58 @@ describe('<ProjectsScreen />', () => {
       />,
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(/lire les projets/)
+  })
+})
+
+describe('<ProjectsScreen /> — Ravelry et Dropbox', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function setupWith(extra: { onRavelry?: () => void; onDropbox?: () => void }) {
+    const repository = new MemoryProjectRepository()
+    const user = userEvent.setup()
+    render(
+      <ProjectsScreen
+        repository={repository}
+        documentRepository={new MemoryDocumentRepository()}
+        currentId={undefined}
+        onOpen={vi.fn()}
+        onNew={vi.fn()}
+        onClose={vi.fn()}
+        {...extra}
+      />,
+    )
+    await screen.findByRole('heading', { name: 'Mes projets' })
+    return { user }
+  }
+
+  it('ne propose ni Ravelry ni Dropbox quand ils ne sont pas configurés', async () => {
+    await setupWith({})
+    expect(screen.queryByRole('button', { name: /Ravelry/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Dropbox/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Nécessite une connexion/)).not.toBeInTheDocument()
+  })
+
+  it('ouvre la recherche Ravelry et la sauvegarde Dropbox d’un appui', async () => {
+    const onRavelry = vi.fn()
+    const onDropbox = vi.fn()
+    const { user } = await setupWith({ onRavelry, onDropbox })
+    await user.click(screen.getByRole('button', { name: 'Trouver un patron sur Ravelry' }))
+    await user.click(screen.getByRole('button', { name: 'Sauvegarde Dropbox' }))
+    expect(onRavelry).toHaveBeenCalledOnce()
+    expect(onDropbox).toHaveBeenCalledOnce()
+    expect(screen.queryByText(/Nécessite une connexion/)).not.toBeInTheDocument()
+  })
+
+  it('grise les deux entrées hors ligne, avec la raison, et ne casse rien du reste', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const onRavelry = vi.fn()
+    const { user } = await setupWith({ onRavelry, onDropbox: vi.fn() })
+    const ravelry = screen.getByRole('button', { name: 'Trouver un patron sur Ravelry' })
+    expect(ravelry).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Sauvegarde Dropbox' })).toBeDisabled()
+    expect(screen.getByText('Nécessite une connexion')).toBeInTheDocument()
+    await user.click(ravelry)
+    expect(onRavelry).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Nouveau projet' })).toBeEnabled()
   })
 })

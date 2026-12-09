@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, PatternDocument, Stroke } from '../domain/documents'
-import { createPageGrid } from '../domain/pagegrid'
-import { createProject, createWrittenProject, setPageGrid, setReading, type Project } from '../domain/projects'
+import { MARK_COLORS, createPageGrid } from '../domain/pagegrid'
+import { addPageGrid, createProject, createWrittenProject, setReading, toggleGridMark, type Project } from '../domain/projects'
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
@@ -78,7 +78,7 @@ describe('serializeBackup / parseBackup', () => {
 
   it("marque le fichier : format, version et date d'export", () => {
     const parsed = JSON.parse(serializeBackup([base], 5000))
-    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 3, exportedAt: 5000 })
+    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 4, exportedAt: 5000 })
   })
 
   it('exporte une liste vide sans erreur', () => {
@@ -347,33 +347,88 @@ describe('patrons écrits : sections et projet sans grille', () => {
   })
 })
 
-describe('grille repérée sur le PDF', () => {
-  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
-  const withGrid = setPageGrid(
-    createWrittenProject({ id: 'w1', name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }], now: 1000 }),
-    grid,
-    2000,
-  )
+describe('grilles repérées sur le PDF', () => {
+  const box = { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }
+  const gridA = createPageGrid({ id: 'a', name: 'Grille A', documentId: 'd1', page: 4, box, columns: 10, rows: 8 })
+  const gridB = createPageGrid({ id: 'b', name: 'Talon', documentId: 'd1', page: 5, box, columns: 6, rows: 4 })
+  const start = createWrittenProject({ id: 'w1', name: 'Pull', sections: [{ id: 's1', name: 'Tout', rows: 40 }], now: 1000 })
+  const withGrids = toggleGridMark(addPageGrid(addPageGrid(start, gridA, 2000), gridB, 3000), 'a', 2, 3, MARK_COLORS[0], 4000)
   const failure = (text: string) => {
     const result = parseBackup(text)
     if (result.ok) throw new Error('un fichier invalide a été accepté')
     return result.error
   }
+  const withBadGrid = (change: Record<string, unknown>) => ({
+    ...withGrids,
+    pageGrids: [{ ...gridA, ...change }, gridB],
+  })
 
-  it('relit la grille avec le projet (rien n’est perdu à l’aller-retour)', () => {
-    expect(parseBackup(serializeBackup([withGrid], 5000))).toEqual({ ok: true, projects: [withGrid], documents: [], clips: [], strokes: [] })
+  it('relit les grilles, celle qui est suivie et les cases colorées (rien n’est perdu à l’aller-retour)', () => {
+    expect(parseBackup(serializeBackup([withGrids], 5000))).toEqual({ ok: true, projects: [withGrids], documents: [], clips: [], strokes: [] })
   })
 
   it.each([
-    ['un cadre hors de la page', { box: { ...grid.box, right: 1.5 } }],
-    ['un cadre à l’envers', { box: { ...grid.box, left: 0.95 } }],
+    ['un cadre hors de la page', { box: { ...box, right: 1.5 } }],
+    ['un cadre à l’envers', { box: { ...box, left: 0.95 } }],
     ['zéro colonne', { columns: 0 }],
     ['trop de rangs', { rows: 100_000 }],
     ['sans PDF', { documentId: '' }],
     ['une page 0', { page: 0 }],
+    ['sans identifiant', { id: '' }],
+    ['un rang de départ 0', { startRow: 0 }],
+    ['une case hors grille', { marks: { '9,1': MARK_COLORS[0] } }],
+    ['une couleur hors palette', { marks: { '1,1': 'url(http://x)' } }],
   ])('refuse %s', (_name, change) => {
-    const bad = { ...withGrid, pageGrid: { ...grid, ...change } }
+    expect(failure(envelope({ projects: [withBadGrid(change)] }))).toMatch(/Projet 1/)
+  })
+
+  it('refuse deux grilles de même identifiant', () => {
+    const bad = { ...withGrids, pageGrids: [gridA, { ...gridB, id: 'a' }] }
     expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+
+  it('refuse une grille suivie qui n’existe pas, ou des grilles sans grille suivie', () => {
+    expect(failure(envelope({ projects: [{ ...withGrids, activeGridId: 'zzz' }] }))).toMatch(/Projet 1/)
+    const { activeGridId, ...without } = withGrids
+    void activeGridId
+    expect(failure(envelope({ projects: [without] }))).toMatch(/Projet 1/)
+  })
+
+  it('refuse une grille suivie dont les colonnes ne sont pas celles du suivi', () => {
+    const bad = { ...withGrids, tracker: { ...withGrids.tracker, totalStitches: 3, stitch: 1 } }
+    expect(failure(envelope({ projects: [bad] }))).toMatch(/Projet 1/)
+  })
+
+  it('range l’ancienne grille unique (sauvegardes v3) dans la liste, suivie', () => {
+    const { pageGrids, activeGridId, ...rest } = addPageGrid(start, gridA, 2000)
+    void pageGrids
+    void activeGridId
+    const legacy = { ...rest, pageGrid: { documentId: 'd1', page: 4, box, columns: 10, rows: 8 } }
+    const parsed = parseBackup(envelope({ version: 3, projects: [legacy] }))
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.projects[0]).not.toHaveProperty('pageGrid')
+    expect(parsed.projects[0]?.pageGrids).toMatchObject([{ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, startRow: 1 }])
+    expect(parsed.projects[0]?.activeGridId).toBe(parsed.projects[0]?.pageGrids?.[0]?.id)
+  })
+})
+
+describe('patron écrit sans nombre de rangs', () => {
+  const open = createWrittenProject({ id: 'w1', name: 'Chaussettes', sections: [], now: 1000 })
+
+  it('relit un projet sans total de rangs (rien n’est perdu à l’aller-retour)', () => {
+    const parsed = parseBackup(serializeBackup([open], 5000))
+    expect(parsed).toEqual({ ok: true, projects: [open], documents: [], clips: [], strokes: [] })
+    if (parsed.ok) expect(parsed.projects[0]?.tracker).not.toHaveProperty('totalRows')
+  })
+
+  it('accepte un rang aussi haut qu’on veut quand il n’y a pas de total', () => {
+    const far = { ...open, tracker: { ...open.tracker, row: 5000 } }
+    expect(parseBackup(envelope({ projects: [far] })).ok).toBe(true)
+  })
+
+  it('refuse des sections quand le projet n’a pas de total (elles ne totalisent rien)', () => {
+    const bad = { ...open, sections: [{ id: 's1', name: 'x', rows: 5 }] }
+    expect(parseBackup(envelope({ projects: [bad] })).ok).toBe(false)
   })
 })
 

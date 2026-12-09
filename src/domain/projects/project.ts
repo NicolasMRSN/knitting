@@ -5,7 +5,7 @@
  */
 import type { MagicMarker, Overrides } from '../charts'
 import { createTracker, type TrackerState } from '../counters'
-import type { PageGrid } from '../pagegrid'
+import { clearMarks, createPageGrid, pruneMarks, toggleMark, type PageGrid } from '../pagegrid'
 import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
@@ -29,8 +29,10 @@ export interface Project {
   readonly hasChart?: boolean
   /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
   readonly sections?: readonly Section[]
-  /** Grille d'un diagramme repérée sur une page du PDF (patron écrit) : le suivi y surligne le rang et la colonne. */
-  readonly pageGrid?: PageGrid
+  /** Grilles de diagrammes repérées sur les pages du PDF (patron écrit) : celle qui est suivie surligne le rang et la colonne. */
+  readonly pageGrids?: readonly PageGrid[]
+  /** La grille suivie ; une seule à la fois. Absent = aucune grille repérée. */
+  readonly activeGridId?: string
   /** Où l'on en est dans les PDF : retrouvé à la réouverture du projet. */
   readonly reading?: Reading
   readonly createdAt: number
@@ -58,7 +60,7 @@ const DEFAULT_NAME = 'Mon projet'
 export function createProject(params: {
   id: string
   name: string
-  totalRows: number
+  totalRows?: number | undefined
   totalStitches: number
   now: number
 }): Project {
@@ -76,9 +78,12 @@ export function createProject(params: {
   }
 }
 
-/** Total de rangs d'un patron écrit ; refuse ce que la création ou la sauvegarde ne saurait relire. */
-function checkedTotalRows(sections: readonly Section[]): number {
-  if (sections.length === 0) throw new RangeError('Un patron écrit a besoin d’au moins une section')
+/**
+ * Total de rangs d'un patron écrit ; refuse ce que la création ou la sauvegarde ne saurait relire.
+ * Sans section, le patron n'a pas de total : le rang se compte sans fin (`undefined`).
+ */
+function checkedTotalRows(sections: readonly Section[]): number | undefined {
+  if (sections.length === 0) return undefined
   if (new Set(sections.map((section) => section.id)).size !== sections.length) {
     throw new RangeError('Deux sections ont le même identifiant')
   }
@@ -132,31 +137,147 @@ export function editWrittenProject(
   if (name === project.name && totalRows === tracker.totalRows && sectionsKey(changes.sections) === sectionsKey(project.sections ?? [])) {
     return project
   }
+  const { totalRows: previousTotal, ...withoutTotal } = tracker
+  void previousTotal
   return {
     ...project,
     name,
     sections: changes.sections,
-    tracker: { ...tracker, totalRows, row: Math.min(tracker.row, totalRows) },
+    tracker:
+      totalRows === undefined
+        ? withoutTotal
+        : { ...withoutTotal, totalRows, row: Math.min(tracker.row, totalRows) },
     updatedAt: Math.max(project.updatedAt, now),
   }
 }
 
-/**
- * Rattache (ou retire, avec `null`) la grille repérée sur le PDF d'un patron écrit. Le suivi prend alors
- * autant de colonnes que la grille ; le rang, les compteurs et les sections ne changent pas.
- */
-export function setPageGrid(project: Project, grid: PageGrid | null, now: number): Project {
-  if (showsChart(project)) throw new RangeError('Seul un patron écrit prend une grille repérée sur le PDF')
-  if (JSON.stringify(project.pageGrid ?? null) === JSON.stringify(grid)) return project
-  const { pageGrid: removed, ...rest } = project
-  void removed
-  const totalStitches = grid?.columns ?? 1
+// ─── Grilles repérées sur le PDF (patron écrit) ────────────────────────────────────────────────
+
+/** Ce qu'on peut changer d'une grille déjà repérée ; l'identité, le rang de départ et les cases colorées ont leurs propres opérations. */
+export type GridPatch = Partial<Pick<PageGrid, 'name' | 'documentId' | 'page' | 'box' | 'columns' | 'rows'>>
+
+/** Un projet enregistré avant les grilles multiples : une seule grille, sans nom ni rang de départ. */
+export type LegacyProject = Project & {
+  readonly pageGrid?: Omit<PageGrid, 'id' | 'name' | 'startRow' | 'marks'>
+}
+
+const gridsOf = (project: Project): readonly PageGrid[] => project.pageGrids ?? []
+
+/** La grille suivie, s'il y en a une. */
+export const activeGrid = (project: Project): PageGrid | undefined =>
+  gridsOf(project).find((grid) => grid.id === project.activeGridId)
+
+function requireWritten(project: Project): void {
+  if (showsChart(project)) throw new RangeError('Seul un patron écrit prend des grilles repérées sur le PDF')
+}
+
+function findGrid(project: Project, gridId: string): PageGrid {
+  const grid = gridsOf(project).find((candidate) => candidate.id === gridId)
+  if (!grid) throw new RangeError(`Grille inconnue : ${gridId}`)
+  return grid
+}
+
+/** Le suivi prend autant de colonnes que la grille suivie ; la colonne marquée ne sort jamais de la grille. */
+const followedBy = (tracker: TrackerState, columns: number): TrackerState => ({
+  ...tracker,
+  totalStitches: columns,
+  stitch: Math.min(tracker.stitch, columns),
+})
+
+const stamped = (project: Project, now: number): number => Math.max(project.updatedAt, now)
+
+function replaceGrid(project: Project, next: PageGrid, now: number): Project {
+  const previous = findGrid(project, next.id)
+  if (JSON.stringify(previous) === JSON.stringify(next)) return project
   return {
-    ...rest,
-    ...(grid ? { pageGrid: grid } : {}),
-    tracker: { ...project.tracker, totalStitches, stitch: Math.min(project.tracker.stitch, totalStitches) },
-    updatedAt: Math.max(project.updatedAt, now),
+    ...project,
+    pageGrids: gridsOf(project).map((grid) => (grid.id === next.id ? next : grid)),
+    tracker: project.activeGridId === next.id ? followedBy(project.tracker, next.columns) : project.tracker,
+    updatedAt: stamped(project, now),
   }
+}
+
+/**
+ * Suit une grille : son rang 1 est le rang courant (elle repart de là, puis se répète) et ses colonnes
+ * deviennent celles du suivi. Même projet quand elle est déjà suivie.
+ */
+export function followPageGrid(project: Project, gridId: string, now: number): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  if (project.activeGridId === gridId) return project
+  return {
+    ...project,
+    pageGrids: gridsOf(project).map((candidate) =>
+      candidate.id === gridId ? { ...grid, startRow: project.tracker.row } : candidate,
+    ),
+    activeGridId: gridId,
+    tracker: followedBy(project.tracker, grid.columns),
+    updatedAt: stamped(project, now),
+  }
+}
+
+/** Rattache une grille repérée sur le PDF ; la première est aussitôt suivie, les suivantes attendent qu'on les suive. */
+export function addPageGrid(project: Project, grid: PageGrid, now: number): Project {
+  requireWritten(project)
+  if (gridsOf(project).some((candidate) => candidate.id === grid.id)) {
+    throw new RangeError(`Une grille porte déjà l’identifiant ${grid.id}`)
+  }
+  const added: Project = { ...project, pageGrids: [...gridsOf(project), grid], updatedAt: stamped(project, now) }
+  return project.activeGridId === undefined ? followPageGrid(added, grid.id, now) : added
+}
+
+/** Change le nom, la page ou la forme d'une grille ; les cases colorées qui sortent d'une grille réduite sont oubliées. */
+export function updatePageGrid(project: Project, gridId: string, patch: GridPatch, now: number): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  const merged = { ...grid, ...patch }
+  return replaceGrid(project, createPageGrid({ ...merged, marks: pruneMarks(grid.marks, merged.columns, merged.rows) }), now)
+}
+
+/** Retire une grille. Si c'était la suivie, la première restante prend le relais ; sans grille, une seule colonne comme avant. */
+export function removePageGrid(project: Project, gridId: string, now: number): Project {
+  requireWritten(project)
+  findGrid(project, gridId)
+  const remaining = gridsOf(project).filter((grid) => grid.id !== gridId)
+  const { pageGrids: previousGrids, activeGridId: previousActive, ...rest } = project
+  void previousGrids
+  void previousActive
+  const first = remaining[0]
+  if (!first) {
+    return { ...rest, tracker: followedBy(project.tracker, 1), updatedAt: stamped(project, now) }
+  }
+  const kept: Project = { ...rest, pageGrids: remaining, tracker: project.tracker, updatedAt: stamped(project, now) }
+  if (project.activeGridId !== gridId) return { ...kept, activeGridId: project.activeGridId as string }
+  return followPageGrid(kept, first.id, now)
+}
+
+/** Colore une case d'une grille ; la retoucher avec la même couleur l'enlève. Refuse une case hors grille ou une couleur hors palette. */
+export function toggleGridMark(
+  project: Project,
+  gridId: string,
+  row: number,
+  column: number,
+  color: string,
+  now: number,
+): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  return replaceGrid(project, createPageGrid({ ...grid, marks: toggleMark(grid.marks, row, column, color) }), now)
+}
+
+/** Efface toutes les cases colorées d'une grille, ou seulement celles d'une couleur. */
+export function clearGridMarks(project: Project, gridId: string, color: string | undefined, now: number): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  return replaceGrid(project, createPageGrid({ ...grid, marks: clearMarks(grid.marks, color) }), now)
+}
+
+/** Range l'ancienne grille unique d'un projet enregistré dans la liste, suivie, avec un nom. Sans effet sur un projet à jour. */
+export function migrateProject(project: LegacyProject): Project {
+  const { pageGrid, ...rest } = project
+  if (!pageGrid) return project
+  const id = `${project.id}-grille-1`
+  return { ...rest, pageGrids: [createPageGrid({ id, name: 'Grille 1', ...pageGrid })], activeGridId: id }
 }
 
 /**

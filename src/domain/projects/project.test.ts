@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { createPageGrid } from '../pagegrid'
-import { createProject, createWrittenProject, editWrittenProject, mergeProjects, setPageGrid, setReading, showsChart, touchProject, updateProject, type Project } from './project'
+import { createPageGrid, MARK_COLORS } from '../pagegrid'
+import {
+  activeGrid,
+  addPageGrid,
+  clearGridMarks,
+  createProject,
+  createWrittenProject,
+  editWrittenProject,
+  followPageGrid,
+  mergeProjects,
+  migrateProject,
+  removePageGrid,
+  setReading,
+  showsChart,
+  toggleGridMark,
+  touchProject,
+  updatePageGrid,
+  updateProject,
+  type Project,
+} from './project'
 
 const make = (over: Partial<Project> = {}): Project => ({
   ...createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 }),
@@ -124,8 +142,11 @@ describe('createWrittenProject (patron écrit, sans grille)', () => {
     expect(showsChart(project)).toBe(false)
   })
 
-  it('refuse un patron sans section (rien à suivre)', () => {
-    expect(() => createWrittenProject({ id: 'w1', name: 'Pull', sections: [], now: 0 })).toThrow(RangeError)
+  it('accepte un patron sans section : le rang se compte sans fin', () => {
+    const open = createWrittenProject({ id: 'w1', name: 'Chaussettes', sections: [], now: 0 })
+    expect(open.tracker).toMatchObject({ row: 1, totalStitches: 1, counters: [] })
+    expect('totalRows' in open.tracker).toBe(false)
+    expect(open.hasChart).toBe(false)
   })
 
   it('refuse un identifiant de section en double', () => {
@@ -201,8 +222,20 @@ describe('editWrittenProject (modifier un patron écrit)', () => {
     expect(editWrittenProject(written(), { name: '   ', sections }, 2000).name).toBe('Pull')
   })
 
-  it('refuse un patron sans section, des identifiants en double ou un total trop grand', () => {
-    expect(() => editWrittenProject(written(), { name: 'Pull', sections: [] }, 2000)).toThrow(RangeError)
+  it('retire le total quand on enlève les sections : le rang ne bouge pas et n\'a plus de fin', () => {
+    const edited = editWrittenProject(written(30), { name: 'Pull', sections: [] }, 2000)
+    expect(edited.tracker.row).toBe(30)
+    expect('totalRows' in edited.tracker).toBe(false)
+    expect(edited.sections).toEqual([])
+  })
+
+  it('donne un total à un patron qui n\'en avait pas', () => {
+    const open = createWrittenProject({ id: 'w3', name: 'Ouvert', sections: [], now: 1000 })
+    const edited = editWrittenProject(open, { name: 'Ouvert', sections }, 2000)
+    expect(edited.tracker.totalRows).toBe(120)
+  })
+
+  it('refuse des identifiants en double ou un total trop grand', () => {
     expect(() => editWrittenProject(written(), { name: 'Pull', sections: [...sections, ...sections] }, 2000)).toThrow(RangeError)
     const half = (id: string) => ({ id, name: id, rows: 6000 })
     expect(() => editWrittenProject(written(), { name: 'Pull', sections: [half('a'), half('b')] }, 2000)).toThrow(RangeError)
@@ -220,51 +253,149 @@ describe('editWrittenProject (modifier un patron écrit)', () => {
   })
 })
 
-describe('setPageGrid (grille repérée sur le PDF)', () => {
+describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
   const sections = [{ id: 's1', name: 'Tout', rows: 120 }]
-  const grid = createPageGrid({ documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 })
+  const [orange, green] = MARK_COLORS as readonly string[]
+  const gridOf = (id: string, over: Partial<Parameters<typeof createPageGrid>[0]> = {}) =>
+    createPageGrid({ id, name: `Grille ${id}`, documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8, ...over })
   const written = () => createWrittenProject({ id: 'w1', name: 'Pull', sections, now: 1000 })
+  const two = () => addPageGrid(addPageGrid(written(), gridOf('a'), 2000), gridOf('b', { columns: 6, rows: 4, page: 5 }), 3000)
 
-  it('rattache la grille au projet et donne au suivi autant de colonnes qu’elle en a', () => {
-    const project = setPageGrid(written(), grid, 5000)
-    expect(project.pageGrid).toEqual(grid)
-    expect(project.tracker).toMatchObject({ totalStitches: 10, stitch: 1, row: 1 })
-    expect(project.updatedAt).toBe(5000)
+  describe('addPageGrid', () => {
+    it('rattache la première grille, la suit, et donne au suivi autant de colonnes qu’elle en a', () => {
+      const project = addPageGrid(written(), gridOf('a'), 5000)
+      expect(project.pageGrids).toEqual([gridOf('a')])
+      expect(project.activeGridId).toBe('a')
+      expect(activeGrid(project)).toEqual(gridOf('a'))
+      expect(project.tracker).toMatchObject({ totalStitches: 10, stitch: 1, row: 1 })
+      expect(project.updatedAt).toBe(5000)
+    })
+
+    it('ajoute une autre grille sans changer celle qui est suivie ni les colonnes', () => {
+      const project = two()
+      expect(project.pageGrids?.map((grid) => grid.id)).toEqual(['a', 'b'])
+      expect(project.activeGridId).toBe('a')
+      expect(project.tracker.totalStitches).toBe(10)
+    })
+
+    it('refuse un identifiant déjà pris et un projet à grille d’exemple', () => {
+      expect(() => addPageGrid(two(), gridOf('a'), 4000)).toThrow(RangeError)
+      expect(() => addPageGrid(make(), gridOf('a'), 2000)).toThrow(RangeError)
+    })
   })
 
-  it('ramène la colonne marquée quand la grille a moins de colonnes', () => {
-    const base = setPageGrid(written(), grid, 2000)
-    const marked = { ...base, tracker: { ...base.tracker, stitch: 9 } }
-    const narrower = createPageGrid({ ...grid, columns: 4 })
-    expect(setPageGrid(marked, narrower, 3000).tracker).toMatchObject({ totalStitches: 4, stitch: 4 })
+  describe('followPageGrid', () => {
+    it('suit une autre grille : son rang 1 est le rang courant, ses colonnes deviennent celles du suivi', () => {
+      const base = two()
+      const at = { ...base, tracker: { ...base.tracker, row: 17, stitch: 9 } }
+      const followed = followPageGrid(at, 'b', 4000)
+      expect(followed.activeGridId).toBe('b')
+      expect(followed.pageGrids?.find((grid) => grid.id === 'b')?.startRow).toBe(17)
+      expect(followed.tracker).toMatchObject({ row: 17, totalStitches: 6, stitch: 6 })
+      expect(followed.pageGrids?.find((grid) => grid.id === 'a')?.startRow).toBe(1)
+    })
+
+    it('rend le même projet quand la grille est déjà suivie, et refuse une grille inconnue', () => {
+      const project = two()
+      expect(followPageGrid(project, 'a', 4000)).toBe(project)
+      expect(() => followPageGrid(project, 'zzz', 4000)).toThrow(RangeError)
+    })
   })
 
-  it('retire la grille : une seule colonne, comme avant', () => {
-    const withGrid = setPageGrid(written(), grid, 2000)
-    const removed = setPageGrid(withGrid, null, 3000)
-    expect(removed).not.toHaveProperty('pageGrid')
-    expect(removed.tracker).toMatchObject({ totalStitches: 1, stitch: 1 })
+  describe('updatePageGrid', () => {
+    it('renomme une grille', () => {
+      const renamed = updatePageGrid(two(), 'b', { name: '  Talon ' }, 5000)
+      expect(renamed.pageGrids?.find((grid) => grid.id === 'b')?.name).toBe('Talon')
+      expect(renamed.updatedAt).toBe(5000)
+    })
+
+    it('ramène la colonne marquée quand la grille suivie a moins de colonnes', () => {
+      const base = two()
+      const marked = { ...base, tracker: { ...base.tracker, stitch: 9 } }
+      expect(updatePageGrid(marked, 'a', { columns: 4 }, 5000).tracker).toMatchObject({ totalStitches: 4, stitch: 4 })
+    })
+
+    it('ne touche pas aux colonnes du suivi quand la grille modifiée n’est pas suivie', () => {
+      expect(updatePageGrid(two(), 'b', { columns: 3 }, 5000).tracker.totalStitches).toBe(10)
+    })
+
+    it('oublie les cases colorées qui sortent d’une grille réduite', () => {
+      const colored = toggleGridMark(two(), 'a', 8, 10, orange as string, 4000)
+      const kept = toggleGridMark(colored, 'a', 1, 1, orange as string, 4500)
+      const smaller = updatePageGrid(kept, 'a', { columns: 5, rows: 4 }, 5000)
+      expect(smaller.pageGrids?.[0]?.marks).toEqual({ '1,1': orange })
+    })
+
+    it('rend le même projet quand rien ne change, et refuse une grille inconnue', () => {
+      const project = two()
+      expect(updatePageGrid(project, 'a', { name: 'Grille a' }, 9000)).toBe(project)
+      expect(() => updatePageGrid(project, 'zzz', { name: 'x' }, 9000)).toThrow(RangeError)
+    })
   })
 
-  it('rend le même projet quand rien ne change', () => {
-    const project = written()
-    expect(setPageGrid(project, null, 5000)).toBe(project)
-    const withGrid = setPageGrid(project, grid, 5000)
-    expect(setPageGrid(withGrid, { ...grid }, 6000)).toBe(withGrid)
+  describe('removePageGrid', () => {
+    it('retire une grille non suivie sans toucher au suivi', () => {
+      const removed = removePageGrid(two(), 'b', 5000)
+      expect(removed.pageGrids?.map((grid) => grid.id)).toEqual(['a'])
+      expect(removed.activeGridId).toBe('a')
+      expect(removed.tracker.totalStitches).toBe(10)
+    })
+
+    it('passe le suivi à la grille restante quand on retire celle qui est suivie', () => {
+      const removed = removePageGrid(two(), 'a', 5000)
+      expect(removed.activeGridId).toBe('b')
+      expect(removed.tracker.totalStitches).toBe(6)
+    })
+
+    it('retire la dernière grille : une seule colonne, comme avant', () => {
+      const removed = removePageGrid(addPageGrid(written(), gridOf('a'), 2000), 'a', 3000)
+      expect(removed).not.toHaveProperty('pageGrids')
+      expect(removed).not.toHaveProperty('activeGridId')
+      expect(removed.tracker).toMatchObject({ totalStitches: 1, stitch: 1 })
+    })
+
+    it('refuse une grille inconnue', () => {
+      expect(() => removePageGrid(two(), 'zzz', 5000)).toThrow(RangeError)
+    })
   })
 
-  it('garde le rang, les compteurs et les sections, et ne recule jamais la date', () => {
-    const base = written()
-    const counter = { id: 'c1', kind: 'manual' as const, name: 'Torsades', startRow: 1, value: 2 }
-    const project = { ...base, updatedAt: 9000, tracker: { ...base.tracker, row: 33, counters: [counter] } }
-    const edited = setPageGrid(project, grid, 5000)
-    expect(edited.tracker).toMatchObject({ row: 33, counters: [counter] })
-    expect(edited.sections).toEqual(sections)
-    expect(edited.updatedAt).toBe(9000)
+  describe('cases colorées', () => {
+    it('colore puis décolore une case d’une grille', () => {
+      const colored = toggleGridMark(two(), 'a', 2, 3, orange as string, 4000)
+      expect(colored.pageGrids?.[0]?.marks).toEqual({ '2,3': orange })
+      const cleared = toggleGridMark(colored, 'a', 2, 3, orange as string, 4500)
+      expect(cleared.pageGrids?.[0]).not.toHaveProperty('marks')
+      expect(cleared.updatedAt).toBe(4500)
+    })
+
+    it('refuse une case hors grille ou une couleur hors palette', () => {
+      expect(() => toggleGridMark(two(), 'a', 9, 1, orange as string, 4000)).toThrow(RangeError)
+      expect(() => toggleGridMark(two(), 'a', 1, 1, 'red', 4000)).toThrow(RangeError)
+    })
+
+    it('efface toutes les cases d’une grille, ou celles d’une couleur', () => {
+      let project = toggleGridMark(two(), 'a', 1, 1, orange as string, 4000)
+      project = toggleGridMark(project, 'a', 1, 2, green as string, 4100)
+      expect(clearGridMarks(project, 'a', orange as string, 4200).pageGrids?.[0]?.marks).toEqual({ '1,2': green })
+      expect(clearGridMarks(project, 'a', undefined, 4200).pageGrids?.[0]).not.toHaveProperty('marks')
+    })
   })
 
-  it('refuse un projet avec grille : il a déjà la sienne', () => {
-    expect(() => setPageGrid(make(), grid, 2000)).toThrow(RangeError)
+  describe('migrateProject (projets enregistrés avec une seule grille)', () => {
+    const legacy = { ...written(), pageGrid: { documentId: 'd1', page: 4, box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }, columns: 10, rows: 8 } }
+
+    it('range l’ancienne grille unique dans la liste, suivie, avec un nom', () => {
+      const migrated = migrateProject(legacy)
+      expect(migrated).not.toHaveProperty('pageGrid')
+      expect(migrated.pageGrids).toHaveLength(1)
+      expect(migrated.pageGrids?.[0]).toMatchObject({ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, startRow: 1 })
+      expect(migrated.activeGridId).toBe(migrated.pageGrids?.[0]?.id)
+    })
+
+    it('rend le projet tel quel quand il est déjà à jour', () => {
+      const project = two()
+      expect(migrateProject(project)).toBe(project)
+    })
   })
 })
 

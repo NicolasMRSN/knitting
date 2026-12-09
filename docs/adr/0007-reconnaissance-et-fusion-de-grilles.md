@@ -24,7 +24,7 @@ Première tranche, validée sur maquette (`docs/mockups/chart-import.html`) :
 - **Géométrie seule** : `PageGrid` = cadre en fractions de la page + colonnes + rangs, rattaché à un PDF et une page (`Project.pageGrid`, patrons écrits). La page du PDF reste l'image de la grille ; on surligne le rang (le diagramme se répète : `diagramRow`) et on marque la colonne. Pas de reconnaissance des symboles ni de légende.
 - **Détection** (`domain/pagegrid/detect.ts`, pure sur une image en niveaux de gris) : filets horizontaux et verticaux (plus longue suite d'encre par ligne, regroupés), puis la plus longue suite au pas régulier (±25 %), au moins trois filets par sens. Rendu hors écran à 1000 px de large sur le fil principal (`proposeGrid`) ; le Web Worker et les opérateurs de tracé de pdf.js restent à faire si les performances ou les PDF scannés l'exigent.
 - **Toujours une proposition** : cadre vert en surimpression, « Utiliser / Corriger / Ignorer » ; rien n'est enregistré avant « Utiliser ». Repli manuel : coins du cadre déplaçables (glisser ou flèches) et colonnes/rangs en −/＋.
-- Une grille par projet, pour la page regardée ; la fusion de plusieurs grilles (`MergedChart`) reste à faire.
+- Une grille par projet à l’origine ; plusieurs grilles par projet (une suivie) depuis l’ADR-0012. La fusion en une grille (`MergedChart`) reste à faire.
 - Le suivi prend autant de colonnes que la grille (`totalStitches`) ; la retirer revient à une colonne. Sauvegarde v3 : champ `pageGrid` optionnel, validé par les règles du domaine.
 
 ## Alternatives Considered

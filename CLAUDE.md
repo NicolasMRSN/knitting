@@ -18,8 +18,8 @@ Application web progressive, **local-first et hors ligne**, qui joue le rôle de
 | Tricot mystère | `PatternDocument[]` | PDF ajoutés au fil des semaines |
 | Capture de zone, « note » | `Clip` | Zone d'une page du PDF (coordonnées normalisées 0–1), affichée à la place de la page dans les notes ; ni image ni copie du PDF (ADR-0003) |
 | Gribouillis | `Stroke` | Trait à main levée sur une page du PDF (coordonnées normalisées 0–1, palette fermée, gomme au trait) ; couche à part, même pour une capture (ADR-0003) |
-| Patron écrit, section | `hasChart: false`, `Section` | Projet sans grille : un seul rang sur la somme des rangs des sections, qui ne servent qu'à dire où l'on en est (ADR-0011) |
-| Grille du PDF | `PageGrid` (`Project.pageGrid`) | Diagramme repéré sur une page du PDF d'un patron écrit : cadre en fractions de la page, colonnes, rangs (rang 1 en bas, colonne 1 à droite). Le PDF reste l'image : on surligne le rang et marque la colonne, sans reconnaître les symboles. Détection = proposition, validée ou corrigée à la main (ADR-0007) |
+| Patron écrit, section | `hasChart: false`, `Section` | Projet sans grille : un seul rang sur la somme des rangs des sections (facultatif : sans total, le rang se compte sans fin), qui ne servent qu'à dire où l'on en est (ADR-0011, ADR-0012) |
+| Grille du PDF | `PageGrid` (`Project.pageGrids`, une suivie : `activeGridId`) | Diagramme repéré sur une page du PDF d'un patron écrit, plusieurs possibles : cadre en fractions de la page, colonnes, rangs (rang 1 en bas, colonne 1 à droite), cases colorées à la main (`marks`, 🪄). Le PDF reste l'image : on surligne le rang et marque la colonne, sans reconnaître les symboles. Détection = proposition, validée ou corrigée à la main (ADR-0007, ADR-0012) |
 | Lecture | `Project.reading` | Où l'on en est dans les PDF : PDF, page et capture regardés, retrouvés à la réouverture du projet. Écrite dès que le PDF est ouvert ; un PDF disparu est ignoré |
 
 ## Stack (voir `docs/adr/`)

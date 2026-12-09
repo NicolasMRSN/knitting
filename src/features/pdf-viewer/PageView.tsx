@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react'
-import { beginPinch, clampView, panBy, pinchView, zoomAt, type PinchStart, type Point, type Size, type View } from '../../domain/charts'
+import { beginPinch, clampView, fitView, panBy, pinchView, zoomAt, type PinchStart, type Point, type Size, type View } from '../../domain/charts'
 import {
   FULL_PAGE,
   fitWidthView,
@@ -22,6 +22,8 @@ const WHEEL_ZOOM_SPEED = 0.002
 const MIN_VIEWPORT_PX = 30
 /** Rayon de la gomme sous le doigt, en pixels d'écran (donc plus petit sur la page quand on zoome). */
 const ERASER_RADIUS_PX = 14
+/** Un doigt qui bouge de moins que ça entre le toucher et le relâché a tapé : il n'a pas déplacé la vue. */
+const TAP_SLOP_PX = 8
 
 type Gesture =
   | { readonly type: 'pinch'; readonly start: PinchStart }
@@ -41,6 +43,8 @@ interface PageViewProps {
   readonly label: string
   /** Zone de la page à montrer (une capture) ; la page entière par défaut. */
   readonly region?: Region
+  /** Vue de départ : la largeur du conteneur (une page, texte en haut) ou « tout voir » (une grille, rang 1 en bas). */
+  readonly start?: 'width' | 'all'
   readonly ref?: Ref<PageViewHandle>
   /** Gribouillis du document ; seuls ceux de `page` sont dessinés. */
   readonly strokes?: readonly Stroke[]
@@ -52,6 +56,8 @@ interface PageViewProps {
   readonly onErase?: (id: string) => void
   /** Calque posé sur la page, dans son repère (la grille repérée). Il suit le zoom ; `--page-scale` donne l'échelle pour garder de quoi attraper. */
   readonly overlay?: ReactNode
+  /** Un tap (sans déplacement) sur la page, en fractions de la page entière (0–1) ; ni pendant le dessin ni à deux doigts. */
+  readonly onTap?: (point: InkPoint) => void
 }
 
 /**
@@ -59,7 +65,7 @@ interface PageViewProps {
  * déplacement), comme la grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts et boutons −/＋ ;
  * jamais un geste seul. Le parent change de `key` à chaque page ou capture : la vue repart à la largeur.
  */
-export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes = [], ink = null, onStroke, onErase, overlay }: PageViewProps) {
+export function PageView({ handle, page, label, region = FULL_PAGE, start = 'width', ref, strokes = [], ink = null, onStroke, onErase, overlay, onTap }: PageViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pointers = useRef(new Map<number, Point>())
@@ -71,11 +77,13 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
   // Trait en cours (points en fractions de la page) et traits déjà gommés pendant ce geste.
   const inking = useRef<InkPoint[]>([])
   const erased = useRef(new Set<string>())
+  // Le tap en attente : où le doigt s'est posé ; abandonné dès qu'il bouge ou qu'un deuxième doigt arrive.
+  const tapStart = useRef<Point | null>(null)
   const [live, setLive] = useState<LiveStroke | null>(null)
 
   const ready = pageSize !== null && viewport.width >= MIN_VIEWPORT_PX && viewport.height >= MIN_VIEWPORT_PX
   const frame = ready ? regionFrame(pageSize, region, viewport) : null
-  const view = frame ? clampView(frame, userView ?? fitWidthView(frame)) : null
+  const view = frame ? clampView(frame, userView ?? (start === 'all' ? fitView(frame) : fitWidthView(frame))) : null
   const pixelScale = view ? renderScale(view.scale, window.devicePixelRatio || 1) : null
 
   useEffect(() => {
@@ -194,6 +202,7 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
     event.currentTarget.setPointerCapture?.(event.pointerId)
     const alone = pointers.current.size === 0
     pointers.current.set(event.pointerId, toLocal(event))
+    tapStart.current = alone && !ink && onTap ? toLocal(event) : null
     if (ink && alone) return beginInk(toLocal(event))
     // Un deuxième doigt : on abandonne le trait en cours et on pince pour zoomer.
     if (gesture.current?.type === 'draw' || gesture.current?.type === 'erase') cancelInk()
@@ -204,6 +213,8 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
     const active = gesture.current
     if (!frame || !active || !pointers.current.has(event.pointerId)) return
     pointers.current.set(event.pointerId, toLocal(event))
+    const start = tapStart.current
+    if (start && Math.hypot(toLocal(event).x - start.x, toLocal(event).y - start.y) > TAP_SLOP_PX) tapStart.current = null
     const [a, b] = [...pointers.current.values()]
     if (active.type === 'draw' || active.type === 'erase') {
       if (!view || !pageSize || !a) return
@@ -220,6 +231,9 @@ export function PageView({ handle, page, label, region = FULL_PAGE, ref, strokes
     if (!pointers.current.delete(event.pointerId)) return
     const finished = gesture.current
     const interrupted = event.type === 'pointercancel'
+    const tapped = tapStart.current
+    tapStart.current = null
+    if (tapped && !interrupted && view && pageSize) onTap?.(localToPagePoint(tapped, view, region, pageSize))
     // Un trait n'est gardé que s'il est mené à son terme : un geste interrompu ne laisse rien.
     if (finished?.type === 'draw' && !interrupted && inking.current.length > 0) onStroke?.(inking.current)
     cancelInk()

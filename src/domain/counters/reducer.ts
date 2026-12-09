@@ -1,10 +1,16 @@
 import { ruleDue } from './counters'
 import type { Counter, ReduceResult, TrackerEvent, TrackerState, TriggeredReminder } from './types'
 
-export function createTracker(p: { totalRows: number; totalStitches: number }): TrackerState {
-  if (!Number.isInteger(p.totalRows) || p.totalRows < 1) throw new RangeError('totalRows doit être un entier ≥ 1')
+export function createTracker(p: { totalRows?: number | undefined; totalStitches: number }): TrackerState {
+  if (p.totalRows !== undefined && (!Number.isInteger(p.totalRows) || p.totalRows < 1)) throw new RangeError('totalRows doit être un entier ≥ 1')
   if (!Number.isInteger(p.totalStitches) || p.totalStitches < 1) throw new RangeError('totalStitches doit être un entier ≥ 1')
-  return { row: 1, stitch: 1, totalRows: p.totalRows, totalStitches: p.totalStitches, counters: [] }
+  return {
+    row: 1,
+    stitch: 1,
+    ...(p.totalRows === undefined ? {} : { totalRows: p.totalRows }),
+    totalStitches: p.totalStitches,
+    counters: [],
+  }
 }
 
 const unchanged = (state: TrackerState): ReduceResult => ({ state, triggered: [] })
@@ -33,7 +39,7 @@ function remindersAt(state: TrackerState, row: number): TriggeredReminder[] {
 export function reduce(state: TrackerState, event: TrackerEvent): ReduceResult {
   switch (event.type) {
     case 'NEXT_ROW': {
-      if (state.row >= state.totalRows) return unchanged(state)
+      if (state.totalRows !== undefined && state.row >= state.totalRows) return unchanged(state)
       const row = state.row + 1
       return changed({ ...state, row }, remindersAt(state, row))
     }

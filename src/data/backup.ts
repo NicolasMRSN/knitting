@@ -9,7 +9,7 @@ import {
   type Stroke,
 } from '../domain/documents'
 import { createPageGrid } from '../domain/pagegrid'
-import { totalRowsOf, type Project } from '../domain/projects'
+import { migrateProject, totalRowsOf, type Project } from '../domain/projects'
 import { fromBase64, toBase64 } from './base64'
 
 /**
@@ -18,8 +18,8 @@ import { fromBase64, toBase64 } from './base64'
  * entièrement avant de toucher à la base (jamais de confiance aveugle).
  */
 export const BACKUP_FORMAT = 'knitting-backup'
-/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone ; v3 : + gribouillis. Les anciens fichiers restent importables. */
-export const BACKUP_VERSION = 3
+/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone ; v3 : + gribouillis ; v4 : plusieurs grilles par projet (avec cases colorées) et rang sans total. Les anciens fichiers restent importables. */
+export const BACKUP_VERSION = 4
 /**
  * Garde-fou : l'état seul pèse quelques dizaines de Ko, mais les PDF y sont en base64 (+33 %) et
  * se comptent en Mo. Au-delà, le fichier n'est certainement pas une sauvegarde (ou le téléphone
@@ -31,6 +31,8 @@ const JSON_OVERHEAD_CHARS = 1_000_000
 export const BACKUP_TOO_LARGE = 'Ce fichier est trop volumineux pour être une sauvegarde.'
 
 const positiveInt = z.int().min(1)
+/** Sans total de rangs, le rang n'a pas de fin : on le borne tout de même (un fichier retouché ne doit rien figer). */
+const MAX_OPEN_ROW = 1_000_000
 /** Bornes larges mais finies : un fichier abîmé ou retouché ne doit pas figer l'écran (grille ou bandeau de pages). */
 const MAX_DIMENSION = 10_000
 const dimension = z.int().min(1).max(MAX_DIMENSION)
@@ -53,14 +55,15 @@ const hasUniqueIds = (items: readonly { readonly id: string }[]): boolean =>
 
 const trackerSchema = z
   .object({
-    row: positiveInt,
+    row: positiveInt.max(MAX_OPEN_ROW),
     stitch: positiveInt,
-    totalRows: dimension,
+    // Absent : patron écrit sans nombre de rangs, qu'on compte sans fin.
+    totalRows: dimension.exactOptional(),
     totalStitches: dimension,
     counters: z.array(counterSchema),
   })
   .refine((tracker) => hasUniqueIds(tracker.counters), { message: 'deux compteurs ont le même identifiant', path: ['counters'] })
-  .refine((tracker) => tracker.row <= tracker.totalRows && tracker.stitch <= tracker.totalStitches, {
+  .refine((tracker) => (tracker.totalRows === undefined || tracker.row <= tracker.totalRows) && tracker.stitch <= tracker.totalStitches, {
     message: 'le rang ou la colonne dépasse la grille',
     path: ['row'],
   })
@@ -68,26 +71,35 @@ const trackerSchema = z
 const sectionSchema = z.object({ id: z.string().min(1), name: z.string(), rows: dimension })
 
 const unit = z.number().min(0).max(1)
-/** Le cadre et les comptes suivent les règles du domaine (une seule définition de « grille valide »). */
+const gridShape = {
+  documentId: z.string().min(1),
+  page: z.int().min(1).max(MAX_PAGES),
+  box: z.object({ left: unit, top: unit, right: unit, bottom: unit }),
+  columns: z.int(),
+  rows: z.int(),
+}
+/** Le cadre, les comptes et les cases colorées suivent les règles du domaine (une seule définition de « grille valide »). */
+const validPageGrid = (grid: Parameters<typeof createPageGrid>[0]): boolean => {
+  try {
+    createPageGrid(grid)
+    return true
+  } catch {
+    return false
+  }
+}
 const pageGridSchema = z
   .object({
-    documentId: z.string().min(1),
-    page: z.int().min(1).max(MAX_PAGES),
-    box: z.object({ left: unit, top: unit, right: unit, bottom: unit }),
-    columns: z.int(),
-    rows: z.int(),
+    ...gridShape,
+    id: z.string().min(1),
+    name: z.string(),
+    startRow: z.int(),
+    marks: z.record(z.string(), z.string()).exactOptional(),
   })
-  .refine(
-    (grid) => {
-      try {
-        createPageGrid(grid)
-        return true
-      } catch {
-        return false
-      }
-    },
-    { message: 'la grille du PDF est invalide' },
-  )
+  .refine(validPageGrid, { message: 'la grille du PDF est invalide' })
+/** Avant les grilles multiples : une seule grille, sans nom ni rang de départ (sauvegardes v1 à v3). */
+const legacyPageGridSchema = z
+  .object(gridShape)
+  .refine((grid) => validPageGrid({ ...grid, id: 'grille', name: 'Grille' }), { message: 'la grille du PDF est invalide' })
 
 const readingSchema = z.object({
   documentId: z.string().min(1),
@@ -107,7 +119,9 @@ const projectSchema = z
     // Absents des projets enregistrés avant les patrons écrits : le projet a alors une grille.
     hasChart: z.boolean().exactOptional(),
     sections: z.array(sectionSchema).exactOptional(),
-    pageGrid: pageGridSchema.exactOptional(),
+    pageGrid: legacyPageGridSchema.exactOptional(),
+    pageGrids: z.array(pageGridSchema).exactOptional(),
+    activeGridId: z.string().min(1).exactOptional(),
     reading: readingSchema.exactOptional(),
     createdAt: z.number(),
     updatedAt: z.number(),
@@ -121,6 +135,21 @@ const projectSchema = z
     message: 'les sections ne totalisent pas les rangs du projet',
     path: ['sections'],
   })
+  // Une sauvegarde d'avant les grilles multiples a une seule grille : on la range dans la liste avant de la contrôler.
+  .transform((project): Project => migrateProject(project))
+  .refine((project) => hasUniqueIds(project.pageGrids ?? []), {
+    message: 'deux grilles ont le même identifiant',
+    path: ['pageGrids'],
+  })
+  .refine(
+    (project) => {
+      const grids = project.pageGrids ?? []
+      if (grids.length === 0) return project.activeGridId === undefined
+      const active = grids.find((grid) => grid.id === project.activeGridId)
+      return active !== undefined && active.columns === project.tracker.totalStitches
+    },
+    { message: 'la grille suivie est absente ou n’a pas les colonnes du suivi', path: ['activeGridId'] },
+  )
 
 /** Un nom de fichier fait au plus 255 caractères : au-delà, le fichier a été retouché. */
 const MAX_DOCUMENT_NAME = 255

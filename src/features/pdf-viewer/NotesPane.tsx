@@ -9,16 +9,15 @@ import {
   type NotesSize,
   type PatternDocument,
 } from '../../domain/documents'
-import { diagramRow, moveCorner, type Corner, type GridProposal, type PageGrid } from '../../domain/pagegrid'
+import { gridRow, moveCorner, type Corner, type GridProposal, type PageGrid } from '../../domain/pagegrid'
 import { ClipSheet } from './ClipSheet'
 import { GridBar } from './GridBar'
 import { GridOverlay } from './GridOverlay'
 import { InkBar, type InkSettings } from './InkBar'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { PageView, type PageViewHandle } from './PageView'
-import type { proposeGrid } from './proposeGrid'
 import type { PatternClips } from './useClips'
-import { useGridSetup } from './useGridSetup'
+import type { GridSetup, GridSetupApi } from './useGridSetup'
 import type { PatternInk } from './useStrokes'
 import type { PdfStatus } from './usePatternPdf'
 
@@ -31,19 +30,21 @@ const DEFAULT_INK: InkSettings = {
 
 const NOTHING_TO_CAPTURE = "Rien à capturer pour l'instant : la page n'est pas encore affichée."
 
-/** La grille d'un diagramme repérée sur le PDF (patron écrit) : ce qu'il faut pour la poser, la régler et la suivre. */
-export interface NotesGrid {
-  readonly current: PageGrid | undefined
+/**
+ * Les grilles de diagrammes repérées sur le PDF (patron écrit) : celles de la page affichée s'y dessinent
+ * (la suivie avec son rang et sa colonne, les autres en pointillés) et « ＋ Grille » en pose une de plus.
+ * L'ajout et le réglage (`setup`) vivent plus haut : le suivi sait ainsi quand donner toute la place à la page.
+ */
+export interface NotesGrids {
+  readonly all: readonly PageGrid[]
+  /** La grille suivie ; une seule à la fois. */
+  readonly activeId: string | undefined
   /** Rang suivi du projet (le diagramme se répète) et colonne marquée. */
   readonly row: number
   readonly stitch: number
-  readonly onStitch: (stitch: number) => void
-  readonly onChange: (grid: PageGrid | null) => void
-  /** La détection ; injectable pour les tests. */
-  readonly detect?: typeof proposeGrid
+  readonly showRuns: boolean
+  readonly setup: GridSetupApi
 }
-
-const NO_GRID_SAVE = () => undefined
 
 type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | null
 
@@ -67,8 +68,8 @@ interface NotesPaneProps {
   readonly onSize: (size: NotesSize) => void
   /** Prend toute la place libre (patron écrit : pas de grille) ; la taille ne se règle plus. */
   readonly fill?: boolean
-  /** Présent pour un patron écrit : « ＋ Grille » repère le diagramme sur la page ; absent : pas de grille du PDF. */
-  readonly grid?: NotesGrid
+  /** Présent pour un patron écrit : « ＋ Grille » repère un diagramme sur la page ; absent : pas de grille du PDF. */
+  readonly grids?: NotesGrids
 }
 
 /**
@@ -92,12 +93,13 @@ export function NotesPane({
   onAdd,
   onSize,
   fill = false,
-  grid,
+  grids,
 }: NotesPaneProps) {
   const viewRef = useRef<PageViewHandle>(null)
   const headRef = useRef<HTMLDivElement>(null)
   const drawButtonRef = useRef<HTMLButtonElement>(null)
   const gridButtonRef = useRef<HTMLButtonElement>(null)
+  const gridApi = grids?.setup
   const paneRef = useRef<HTMLElement>(null)
   const wasDrawing = useRef(false)
   const [sheet, setSheet] = useState<SheetState>(null)
@@ -114,14 +116,6 @@ export function NotesPane({
     active?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
   }, [activeChipKey, clips.clips.length])
   const shownPage = handle ? clampPage(page, handle.pageCount) : page
-  const gridApi = useGridSetup({
-    handle,
-    documentId: selected?.id,
-    page: shownPage,
-    current: grid?.current,
-    onSave: grid?.onChange ?? NO_GRID_SAVE,
-    detect: grid?.detect,
-  })
   // Page sur laquelle on dessine : celle de la capture regardée, sinon la page affichée.
   const inkPage = activeClip ? clampPage(activeClip.page, handle?.pageCount ?? activeClip.page) : shownPage
   const onInkPage = ink.strokes.some((stroke) => stroke.page === inkPage)
@@ -133,16 +127,15 @@ export function NotesPane({
   const inkAnnouncement = drawing ? `Dessin : ${strokeCount} ${strokeCount > 1 ? 'traits' : 'trait'} sur cette page` : ''
   const editing = sheet?.kind === 'edit' ? clips.clips.find((clip) => clip.id === sheet.id) : undefined
 
-  // La grille se pose sur la page entière : ni sur une capture de zone, ni pendant le dessin.
-  const gridUsable = grid !== undefined && !activeClip && !drawing
-  const gridHere = gridUsable && grid.current?.documentId === selected?.id && grid.current?.page === shownPage ? grid.current : undefined
-  const { setup: gridSetup } = gridApi
-  const gridPhase = gridUsable ? gridSetup?.phase : undefined
-  const gridOverlay = gridUsable ? overlayFor(gridSetup, gridHere, grid, gridApi.update) : undefined
+  // Les grilles se posent sur la page entière : ni sur une capture de zone, ni pendant le dessin.
+  const gridUsable = grids !== undefined && !activeClip && !drawing
+  const gridSetup = gridUsable ? grids.setup.setup : null
+  const gridPhase = gridSetup?.phase
+  const gridOverlay = gridUsable ? overlayFor(gridSetup, grids, selected?.id, shownPage) : undefined
 
   const startGrid = () => {
     if (size === 'min') onSize('small')
-    gridApi.start()
+    gridApi?.start()
   }
 
   const openCapture = () => {
@@ -170,7 +163,7 @@ export function NotesPane({
   }
 
   const startDrawing = () => {
-    gridApi.cancel()
+    gridApi?.cancel()
     setCaptureError(null)
     setSheet(null)
     if (size !== 'large' && !fill) onSize('large')
@@ -232,7 +225,7 @@ export function NotesPane({
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
         if (drawing) setDrawing(false)
-        else if (gridPhase !== undefined) gridApi.cancel()
+        else if (gridPhase !== undefined) gridApi?.cancel()
       }}
     >
       <p className="visually-hidden" aria-live="polite">
@@ -309,16 +302,16 @@ export function NotesPane({
             >
               ✏️
             </button>
-            {grid && (
+            {grids && (
               <button
                 type="button"
                 className="notes-btn"
-                aria-label={gridHere ? 'Régler la grille' : 'Ajouter une grille à cette page'}
+                aria-label="Ajouter une grille à cette page"
                 ref={gridButtonRef}
                 disabled={!handle || activeClip !== undefined || gridSetup !== null}
                 onClick={startGrid}
               >
-                {gridHere ? '⊞' : '＋ Grille'}
+                ＋ Grille
               </button>
             )}
             <button type="button" className="notes-btn" aria-label="Capturer la zone affichée" disabled={!handle} onClick={openCapture}>
@@ -380,13 +373,7 @@ export function NotesPane({
           )}
         </div>
       )}
-      {size !== 'min' && gridUsable && (
-        <GridBar
-          setup={gridSetup}
-          api={gridApi}
-          tracking={gridHere ? { column: grid.stitch, columns: gridHere.columns, onColumn: grid.onStitch } : null}
-        />
-      )}
+      {size !== 'min' && gridUsable && gridSetup !== null && <GridBar setup={gridSetup} api={grids.setup} tracking={null} />}
       {sheet?.kind === 'new' && (
         <ClipSheet suggestedName={nextClipName(clips.clips)} onSave={(name) => void saveCapture(name)} onClose={() => setSheet(null)} />
       )}
@@ -406,19 +393,39 @@ export function NotesPane({
   )
 }
 
-/** Le calque de la grille selon l'étape : proposition, réglage (poignées) ou suivi du rang et de la colonne. */
-function overlayFor(
-  setup: ReturnType<typeof useGridSetup>['setup'],
-  here: PageGrid | undefined,
-  grid: NotesGrid,
-  update: (proposal: GridProposal) => void,
-) {
+/**
+ * Les calques des grilles selon l'étape : proposition, réglage (poignées), ou, au repos, toutes les grilles de la
+ * page : la suivie avec son rang, sa colonne et ses cases colorées, les autres en pointillés avec leur nom.
+ */
+function overlayFor(setup: GridSetup | null, grids: NotesGrids, documentId: string | undefined, page: number) {
   if (setup?.phase === 'proposal') return <GridOverlay {...setup.proposal} mode="proposal" />
   if (setup?.phase === 'manual') {
     const { proposal } = setup
-    const onCorner = (corner: Corner, x: number, y: number) => update({ ...proposal, box: moveCorner(proposal.box, corner, x, y) })
+    const onCorner = (corner: Corner, x: number, y: number) => grids.setup.update({ ...proposal, box: moveCorner(proposal.box, corner, x, y) } satisfies GridProposal)
     return <GridOverlay {...proposal} mode="manual" onCorner={onCorner} />
   }
-  if (setup === null && here) return <GridOverlay box={here.box} columns={here.columns} rows={here.rows} mode="track" row={diagramRow(here, grid.row)} column={grid.stitch} />
-  return undefined
+  if (setup !== null) return undefined
+  const here = grids.all.filter((candidate) => candidate.documentId === documentId && candidate.page === page)
+  if (here.length === 0) return undefined
+  return (
+    <>
+      {here.map((grid) =>
+        grid.id === grids.activeId ? (
+          <GridOverlay
+            key={grid.id}
+            box={grid.box}
+            columns={grid.columns}
+            rows={grid.rows}
+            mode="track"
+            row={gridRow(grid, grids.row)}
+            column={grids.stitch}
+            marks={grid.marks}
+            showRuns={grids.showRuns}
+          />
+        ) : (
+          <GridOverlay key={grid.id} box={grid.box} columns={grid.columns} rows={grid.rows} mode="other" label={grid.name} />
+        ),
+      )}
+    </>
+  )
 }

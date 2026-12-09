@@ -69,6 +69,24 @@ describe('<EditProjectSheet />', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
+  it('passe un patron à une seule section en rang sans fin quand on vide ses rangs', async () => {
+    const { user, onSave } = setup(createWrittenProject({ id: 'w2', name: 'Chaussette', sections: [{ id: 's1', name: 'Tout', rows: 40 }], now: 1 }))
+    await user.clear(screen.getByLabelText('Rangs de la section 1'))
+    expect(screen.getByText(/sans fin/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(must(onSave.mock.calls[0])[0]).toEqual({ name: 'Chaussette', sections: [] })
+  })
+
+  it('propose de donner un nombre de rangs à un patron qui n’en avait pas', async () => {
+    const open = createWrittenProject({ id: 'w3', name: 'Ouvert', sections: [], now: 1 })
+    const { user, onSave } = setup(open)
+    expect(screen.getByLabelText('Rangs de la section 1')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled()
+    await user.type(screen.getByLabelText('Rangs de la section 1'), '80')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(must(onSave.mock.calls[0])[0].sections).toMatchObject([{ rows: 80 }])
+  })
+
   it('prévient quand le rang en cours sera ramené au dernier rang du patron raccourci', async () => {
     const { user } = setup(project(110))
     expect(screen.queryByText(/ramené/)).not.toBeInTheDocument()

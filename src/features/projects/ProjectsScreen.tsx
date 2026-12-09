@@ -20,13 +20,15 @@ interface ProjectsScreenProps {
   readonly onDropbox?: (() => void) | undefined
 }
 
-/** Où l'on en est : « Corps · rang 12 sur 100 » pour un patron écrit, « Rang 7 sur 48 » sinon. */
+/** Où l'on en est : « Corps · rang 12 sur 100 » pour un patron écrit, « Rang 7 sur 48 » sinon, « Rang 14 » sans total. */
 function describeProgress(project: Project): string {
   const { row, totalRows } = project.tracker
   const position = locateSection(project.sections ?? [], row)
   return position && !showsChart(project)
     ? `${position.section.name} · rang ${position.rowInSection} sur ${position.section.rows}`
-    : `Rang ${row} sur ${totalRows}`
+    : totalRows === undefined
+      ? `Rang ${row}`
+      : `Rang ${row} sur ${totalRows}`
 }
 
 /** Les projets de l'appareil : en ouvrir un, en commencer un, en supprimer un (deux appuis). */
@@ -127,9 +129,11 @@ export function ProjectsScreen({ repository, documentRepository, currentId, onOp
               </div>
               {current && <span className="tag current-tag">Ouvert</span>}
               <small>{describeProgress(project)}</small>
-              <div className="project-bar" aria-hidden="true">
-                <i style={{ width: `${Math.round((row / totalRows) * 100)}%` }} />
-              </div>
+              {totalRows !== undefined && (
+                <div className="project-bar" aria-hidden="true">
+                  <i style={{ width: `${Math.round((row / totalRows) * 100)}%` }} />
+                </div>
+              )}
               {!current && (
                 <div className="project-actions">
                   <button

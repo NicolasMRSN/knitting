@@ -51,6 +51,14 @@ describe('<ProjectsScreen />', () => {
     expect(within(must(items[1])).getByText('Grille')).toBeInTheDocument()
   })
 
+  it('montre simplement le rang d’un patron sans nombre de rangs, sans barre de progression', async () => {
+    const open = createWrittenProject({ id: 'o', name: 'Chaussettes', sections: [], now: 300 })
+    await setup([{ ...open, tracker: { ...open.tracker, row: 14 } }], undefined)
+    const item = must((await screen.findAllByRole('listitem'))[0])
+    expect(within(item).getByText('Rang 14')).toBeInTheDocument()
+    expect(item.querySelector('.project-bar')).toBeNull()
+  })
+
   it('marque le projet ouvert, qui ne peut pas être supprimé ni rouvert', async () => {
     await setup([chart('a', 'Châle', 100), chart('b', 'Pull', 200)], 'b')
     const [current, other] = await screen.findAllByRole('listitem')

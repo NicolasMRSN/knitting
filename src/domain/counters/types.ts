@@ -34,7 +34,8 @@ export type Counter = ManualCounter | FollowCounter | RuleCounter
 export interface TrackerState {
   readonly row: number
   readonly stitch: number
-  readonly totalRows: number
+  /** Dernier rang du patron ; absent : patron sans fin connue (le rang se compte sans limite). */
+  readonly totalRows?: number
   readonly totalStitches: number
   readonly counters: readonly Counter[]
 }

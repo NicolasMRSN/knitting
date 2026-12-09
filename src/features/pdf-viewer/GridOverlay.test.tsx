@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { MARK_COLORS } from '../../domain/pagegrid'
 import { GridOverlay } from './GridOverlay'
 
 const grid = { box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 }, columns: 10, rows: 8 }
@@ -30,6 +31,67 @@ describe('<GridOverlay />', () => {
     // Colonne 1 : à droite du cadre (milieu de la dernière colonne).
     expect(Number(container.querySelector('.grid-column')?.getAttribute('x1'))).toBeCloseTo(0.86)
     expect(container.querySelector('.grid-lines')).not.toBeInTheDocument()
+  })
+
+  it('marque la colonne en suivi même sans qu’on la demande : colonne 1 par défaut', () => {
+    const { container } = renderInPage(<GridOverlay {...grid} mode="track" />)
+    expect(container.querySelector('.grid-column')).toBeInTheDocument()
+  })
+
+  it('colore les cases marquées, rang 1 en bas et colonne 1 à droite', () => {
+    const marks = { '1,1': MARK_COLORS[0], '2,3': MARK_COLORS[1] }
+    const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} marks={marks} />)
+    const cells = container.querySelectorAll('.grid-mark')
+    expect(cells).toHaveLength(2)
+    const first = container.querySelector('[data-cell="1,1"]')
+    expect(first?.getAttribute('fill')).toBe(MARK_COLORS[0])
+    // Case (rang 1, colonne 1) : coin bas droit du cadre (largeur 0,08 ; hauteur 0,05).
+    expect(Number(first?.getAttribute('x'))).toBeCloseTo(0.82)
+    expect(Number(first?.getAttribute('y'))).toBeCloseTo(0.55)
+    expect(Number(first?.getAttribute('width'))).toBeCloseTo(0.08)
+    expect(Number(first?.getAttribute('height'))).toBeCloseTo(0.05)
+  })
+
+  it('numérote les suites de plus de 3 cases quand on le demande, et seulement alors', () => {
+    const marks = Object.fromEntries([3, 4, 5, 6, 7].map((column) => [`2,${column}`, MARK_COLORS[0]]))
+    const shown = renderInPage(<GridOverlay {...grid} mode="track" marks={marks} showRuns />)
+    expect(screen.getByText('5')).toHaveClass('grid-run')
+    shown.unmount()
+    renderInPage(<GridOverlay {...grid} mode="track" marks={marks} showRuns={false} />)
+    expect(screen.queryByText('5')).not.toBeInTheDocument()
+  })
+
+  it('ne numérote pas une suite de 3 cases ou moins', () => {
+    const marks = Object.fromEntries([3, 4, 5].map((column) => [`2,${column}`, MARK_COLORS[0]]))
+    renderInPage(<GridOverlay {...grid} mode="track" marks={marks} showRuns />)
+    expect(screen.queryByText('3')).not.toBeInTheDocument()
+  })
+
+  it('numérote les rangs (1 en bas) et les colonnes (1 à droite) hors de la grille, à la demande', () => {
+    const { container } = renderInPage(<GridOverlay {...grid} mode="track" numbered />)
+    const rows = [...container.querySelectorAll('.grid-row-number')].map((node) => node.textContent)
+    const columns = [...container.querySelectorAll('.grid-column-number')].map((node) => node.textContent)
+    expect(rows).toHaveLength(8)
+    expect(columns).toHaveLength(10)
+    expect(rows[0]).toBe('8')
+    expect(rows[7]).toBe('1')
+    expect(columns[0]).toBe('10')
+    expect(columns[9]).toBe('1')
+  })
+
+  it('espère les numéros quand la grille est serrée', () => {
+    const tight = { box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }, columns: 60, rows: 60 }
+    const { container } = renderInPage(<GridOverlay {...tight} mode="track" numbered />)
+    expect(container.querySelectorAll('.grid-row-number').length).toBeLessThan(60)
+    expect(container.querySelectorAll('.grid-column-number').length).toBeLessThan(60)
+    expect(container.querySelector('.grid-row-number')?.textContent).toBe('60')
+  })
+
+  it('montre une grille non suivie en pointillés, avec son nom', () => {
+    const { container } = renderInPage(<GridOverlay {...grid} mode="other" label="Talon" />)
+    expect(container.querySelector('.grid-frame')).toBeInTheDocument()
+    expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
+    expect(screen.getByText('Talon')).toHaveClass('grid-name')
   })
 
   it('offre deux poignées en calibrage, déplaçables au clavier', async () => {

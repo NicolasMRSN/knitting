@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { createSection, MAX_TOTAL_ROWS, type Section } from '../../domain/projects'
 
 export const MAX_NAME_LENGTH = 80
-const ROWS_HINT = `Un nombre entier de rangs, de 1 à ${MAX_TOTAL_ROWS.toLocaleString('fr-FR')}.`
+const ROWS_HINT = `Un nombre entier de rangs, de 1 à ${MAX_TOTAL_ROWS.toLocaleString('fr-FR')}. Facultatif quand il n’y a qu’une section.`
 
 /** Une section en cours de saisie : le nombre de rangs reste du texte tant qu'il n'est pas valide. */
 export interface SectionDraft {
@@ -14,8 +14,11 @@ export interface SectionDraft {
 
 export const blankDraft = (): SectionDraft => ({ key: crypto.randomUUID(), name: '', rows: '' })
 
+/** Sans section, le formulaire garde une ligne vide : laisser ses rangs vides = pas de total. */
 export const draftsOf = (sections: readonly Section[]): readonly SectionDraft[] =>
-  sections.map((section) => ({ key: section.id, name: section.name, rows: String(section.rows) }))
+  sections.length === 0
+    ? [blankDraft()]
+    : sections.map((section) => ({ key: section.id, name: section.name, rows: String(section.rows) }))
 
 /** Nombre de rangs saisi, ou `undefined` s'il n'est pas un entier entre 1 et le maximum. */
 function parseRows(text: string): number | undefined {
@@ -30,6 +33,8 @@ export interface DraftCheck {
   readonly total: number
   /** Un total que la sauvegarde ne saurait relire est refusé ici plutôt qu'à la restauration. */
   readonly tooLong: boolean
+  /** Une seule section sans rangs : le patron n'a pas de total, le rang se compte sans fin. */
+  readonly open: boolean
   /** Toutes les sections sont valides et le total est acceptable : on peut enregistrer. */
   readonly complete: boolean
 }
@@ -38,12 +43,13 @@ export function checkDrafts(drafts: readonly SectionDraft[]): DraftCheck {
   const rows = drafts.map((draft) => parseRows(draft.rows))
   const total = rows.reduce<number>((sum, count) => sum + (count ?? 0), 0)
   const tooLong = total > MAX_TOTAL_ROWS
-  return { rows, total, tooLong, complete: rows.every((count) => count !== undefined) && !tooLong }
+  const open = drafts.length === 1 && drafts[0]?.rows.trim() === ''
+  return { rows, total, tooLong, open, complete: open || (rows.every((count) => count !== undefined) && !tooLong) }
 }
 
-/** Les sections d'une saisie complète (voir `checkDrafts`). */
+/** Les sections d'une saisie complète (voir `checkDrafts`) ; aucune quand le nombre de rangs est laissé vide. */
 export const sectionsOf = (drafts: readonly SectionDraft[], check: DraftCheck): Section[] =>
-  drafts.map((draft, index) => createSection({ id: draft.key, name: draft.name, rows: check.rows[index] ?? 1 }))
+  check.open ? [] : drafts.map((draft, index) => createSection({ id: draft.key, name: draft.name, rows: check.rows[index] ?? 1 }))
 
 const pluralRows = (count: number): string => `${count} ${count > 1 ? 'rangs' : 'rang'}`
 
@@ -71,7 +77,7 @@ export function SectionsEditor({ drafts, check, onChange }: SectionsEditorProps)
   return (
     <>
       <h2>Sections</h2>
-      <small>Un nom et un nombre de rangs par partie du patron. Le rang suivi court sur le total.</small>
+      <small>Un nom et un nombre de rangs par partie du patron. Le rang suivi court sur le total. Le nombre de rangs est facultatif.</small>
       {drafts.map((draft, index) => (
         <div className="section-row" key={draft.key}>
           <label className="field">
@@ -87,11 +93,12 @@ export function SectionsEditor({ drafts, check, onChange }: SectionsEditorProps)
             />
           </label>
           <label className="field">
-            Rangs
+            {drafts.length === 1 ? 'Rangs (facultatif)' : 'Rangs'}
             <input
               type="text"
               inputMode="numeric"
               aria-label={`Rangs de la section ${index + 1}`}
+              placeholder={drafts.length === 1 ? '—' : undefined}
               value={draft.rows}
               aria-invalid={draft.rows !== '' && check.rows[index] === undefined}
               aria-describedby={hintId}
@@ -116,7 +123,7 @@ export function SectionsEditor({ drafts, check, onChange }: SectionsEditorProps)
         {ROWS_HINT}
       </p>
       <p className="total" role="status" aria-atomic="true">
-        Total : {pluralRows(check.total)}
+        {check.open ? 'Pas de total : le rang se compte sans fin.' : `Total : ${pluralRows(check.total)}`}
       </p>
       {check.tooLong && (
         <p className="field-hint field-error">{`Le total dépasse ${MAX_TOTAL_ROWS.toLocaleString('fr-FR')} rangs : réduisez une section.`}</p>

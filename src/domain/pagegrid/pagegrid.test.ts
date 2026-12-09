@@ -1,15 +1,54 @@
 import { describe, expect, it } from 'vitest'
-import { clampCount, columnBand, createPageGrid, diagramRow, MAX_GRID_SIDE, MIN_BOX_SIDE, moveCorner, rowBand } from './pagegrid'
+import {
+  cellAt,
+  clampCount,
+  clearMarks,
+  columnBand,
+  createPageGrid,
+  gridRegion,
+  gridRow,
+  GRID_MARGIN,
+  inRegion,
+  markedRow,
+  nextGridName,
+  markRuns,
+  MARK_COLORS,
+  MAX_GRID_SIDE,
+  MIN_BOX_SIDE,
+  moveCorner,
+  pruneMarks,
+  rowBand,
+  toggleMark,
+} from './pagegrid'
 
 const box = { left: 0.2, top: 0.2, right: 0.8, bottom: 0.6 }
-const grid = createPageGrid({ documentId: 'd1', page: 4, box, columns: 10, rows: 8 })
+const [orange, green] = MARK_COLORS
+const base = { id: 'g1', name: 'Grille 1', documentId: 'd1', page: 4, box, columns: 10, rows: 8 }
+const grid = createPageGrid(base)
 
 describe('createPageGrid', () => {
   it('garde ce qu’on lui donne quand c’est valide', () => {
-    expect(grid).toEqual({ documentId: 'd1', page: 4, box, columns: 10, rows: 8 })
+    expect(grid).toEqual({ id: 'g1', name: 'Grille 1', documentId: 'd1', page: 4, box, columns: 10, rows: 8, startRow: 1 })
+  })
+
+  it('range le nom (espaces) et donne un nom par défaut', () => {
+    expect(createPageGrid({ ...base, name: '  Talon  ' }).name).toBe('Talon')
+    expect(createPageGrid({ ...base, name: '   ' }).name).toBe('Grille')
+  })
+
+  it('garde un rang de départ et des cases colorées valides', () => {
+    const made = createPageGrid({ ...base, startRow: 13, marks: { '2,3': orange as string } })
+    expect(made.startRow).toBe(13)
+    expect(made.marks).toEqual({ '2,3': orange })
   })
 
   it.each([
+    ['sans identifiant', { id: '' }],
+    ['rang de départ 0', { startRow: 0 }],
+    ['rang de départ décimal', { startRow: 1.5 }],
+    ['case colorée hors grille', { marks: { '9,1': orange as string } }],
+    ['case colorée mal écrite', { marks: { 'a,b': orange as string } }],
+    ['couleur hors palette', { marks: { '1,1': 'url(http://x)' } }],
     ['sans PDF', { documentId: '' }],
     ['page 0', { page: 0 }],
     ['page décimale', { page: 1.5 }],
@@ -21,16 +60,90 @@ describe('createPageGrid', () => {
     ['cadre trop étroit', { box: { ...box, right: box.left + MIN_BOX_SIDE / 2 } }],
     ['cadre trop bas', { box: { ...box, bottom: box.top + MIN_BOX_SIDE / 2 } }],
   ])('refuse %s', (_name, change) => {
-    expect(() => createPageGrid({ documentId: 'd1', page: 4, box, columns: 10, rows: 8, ...change })).toThrow(RangeError)
+    expect(() => createPageGrid({ ...base, ...change })).toThrow(RangeError)
   })
 })
 
-describe('diagramRow', () => {
+describe('gridRow', () => {
   it('suit le rang du projet et recommence le diagramme quand il est fini', () => {
-    expect(diagramRow(grid, 1)).toBe(1)
-    expect(diagramRow(grid, 8)).toBe(8)
-    expect(diagramRow(grid, 9)).toBe(1)
-    expect(diagramRow(grid, 20)).toBe(4)
+    expect(gridRow(grid, 1)).toBe(1)
+    expect(gridRow(grid, 8)).toBe(8)
+    expect(gridRow(grid, 9)).toBe(1)
+    expect(gridRow(grid, 20)).toBe(4)
+  })
+
+  it('part du rang où l’on a choisi de suivre la grille', () => {
+    const later = createPageGrid({ ...base, startRow: 13 })
+    expect(gridRow(later, 13)).toBe(1)
+    expect(gridRow(later, 20)).toBe(8)
+    expect(gridRow(later, 21)).toBe(1)
+  })
+
+  it('reste dans la grille avant le rang de départ (on a reculé)', () => {
+    const later = createPageGrid({ ...base, startRow: 13 })
+    expect(gridRow(later, 12)).toBe(8)
+    expect(gridRow(later, 5)).toBe(1)
+  })
+})
+
+describe('cellAt', () => {
+  it('trouve la case sous un point de la page : rang 1 en bas, colonne 1 à droite', () => {
+    const { box: b } = grid
+    expect(cellAt(grid, b.right - 0.001, b.bottom - 0.001)).toEqual({ row: 1, column: 1 })
+    expect(cellAt(grid, b.left + 0.001, b.top + 0.001)).toEqual({ row: 8, column: 10 })
+  })
+
+  it('rend null hors du cadre', () => {
+    expect(cellAt(grid, 0.05, 0.4)).toBeNull()
+    expect(cellAt(grid, 0.5, 0.9)).toBeNull()
+  })
+})
+
+describe('cases colorées', () => {
+  it('colore une case, la retouche pour l’enlever, et change de couleur sur une case déjà colorée', () => {
+    const colored = toggleMark(undefined, 2, 3, orange as string)
+    expect(colored).toEqual({ '2,3': orange })
+    expect(toggleMark(colored, 2, 3, orange as string)).toEqual({})
+    expect(toggleMark(colored, 2, 3, green as string)).toEqual({ '2,3': green })
+  })
+
+  it('ne modifie pas ce qu’on lui donne', () => {
+    const marks = Object.freeze({ '1,1': orange as string })
+    expect(toggleMark(marks, 1, 2, orange as string)).toEqual({ '1,1': orange, '1,2': orange })
+    expect(marks).toEqual({ '1,1': orange })
+  })
+
+  it('efface tout, ou seulement une couleur', () => {
+    const marks = { '1,1': orange as string, '1,2': green as string }
+    expect(clearMarks(marks)).toEqual({})
+    expect(clearMarks(marks, orange as string)).toEqual({ '1,2': green })
+    expect(clearMarks(undefined, orange as string)).toEqual({})
+  })
+
+  it('oublie les cases qui sortent de la grille quand elle rétrécit', () => {
+    const marks = { '1,1': orange as string, '8,10': orange as string, '3,6': green as string }
+    expect(pruneMarks(marks, 5, 4)).toEqual({ '1,1': orange })
+  })
+
+  it('lit un rang : une couleur par colonne (la colonne 1 d’abord), null pour une case vide', () => {
+    const marked = createPageGrid({ ...base, columns: 4, rows: 2, marks: { '1,1': orange as string, '1,3': green as string } })
+    expect(markedRow(marked, 1)).toEqual([orange, null, green, null])
+    expect(markedRow(marked, 2)).toEqual([null, null, null, null])
+  })
+
+  it('numérote les suites de plus de 3 cases de même couleur côte à côte', () => {
+    const five = Object.fromEntries([1, 2, 3, 4, 5].map((c) => [`1,${c}`, orange as string]))
+    const three = Object.fromEntries([7, 8, 9].map((c) => [`1,${c}`, orange as string]))
+    const marked = createPageGrid({ ...base, marks: { ...five, ...three } })
+    expect(markRuns(marked, 1)).toEqual([{ markerId: orange, start: 1, length: 5 }])
+  })
+
+  it('sépare deux couleurs voisines', () => {
+    const marks = Object.fromEntries([1, 2, 3, 4].map((c) => [`1,${c}`, orange as string]).concat([1, 2, 3, 4].map((c) => [`1,${c + 4}`, green as string])))
+    expect(markRuns(createPageGrid({ ...base, marks }), 1)).toEqual([
+      { markerId: orange, start: 1, length: 4 },
+      { markerId: green, start: 5, length: 4 },
+    ])
   })
 })
 
@@ -76,5 +189,47 @@ describe('clampCount', () => {
     expect(clampCount(0)).toBe(1)
     expect(clampCount(7.4)).toBe(7)
     expect(clampCount(MAX_GRID_SIDE + 50)).toBe(MAX_GRID_SIDE)
+  })
+})
+
+describe('gridRegion : la zone de page qu’on montre pour une grille', () => {
+  it('entoure le cadre d’une marge, pour les numéros de rang et de colonne', () => {
+    const region = gridRegion({ left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 })
+    expect(region.x).toBeCloseTo(0.1 - GRID_MARGIN)
+    expect(region.y).toBeCloseTo(0.2 - GRID_MARGIN)
+    expect(region.w).toBeCloseTo(0.8 + 2 * GRID_MARGIN)
+    expect(region.h).toBeCloseTo(0.4 + 2 * GRID_MARGIN)
+  })
+
+  it('reste dans la page quand le cadre en touche le bord', () => {
+    expect(gridRegion({ left: 0, top: 0, right: 1, bottom: 1 })).toEqual({ x: 0, y: 0, w: 1, h: 1 })
+    const corner = gridRegion({ left: 0.9, top: 0.9, right: 1, bottom: 1 })
+    expect(corner.x + corner.w).toBeCloseTo(1)
+    expect(corner.y + corner.h).toBeCloseTo(1)
+  })
+})
+
+describe('inRegion : la grille dans le repère de la zone montrée', () => {
+  it('ramène le cadre en fractions de la zone, colonnes et rangs inchangés', () => {
+    const grid = { box: { left: 0.2, top: 0.3, right: 0.6, bottom: 0.5 }, columns: 4, rows: 2 }
+    const local = inRegion(grid, { x: 0.1, y: 0.2, w: 0.6, h: 0.4 })
+    expect(local.box.left).toBeCloseTo(0.1 / 0.6)
+    expect(local.box.right).toBeCloseTo(0.5 / 0.6)
+    expect(local.box.top).toBeCloseTo(0.1 / 0.4)
+    expect(local.box.bottom).toBeCloseTo(0.3 / 0.4)
+    expect(local).toMatchObject({ columns: 4, rows: 2 })
+  })
+})
+
+describe('nextGridName', () => {
+  const named = (name: string) => ({ name })
+  it('commence à « Grille 1 »', () => {
+    expect(nextGridName([])).toBe('Grille 1')
+  })
+
+  it('prend le premier numéro libre, sans reprendre un nom déjà donné', () => {
+    expect(nextGridName([named('Grille 1'), named('Grille 2')])).toBe('Grille 3')
+    expect(nextGridName([named('Grille 1'), named('Grille 3')])).toBe('Grille 2')
+    expect(nextGridName([named('Talon'), named('Pied')])).toBe('Grille 1')
   })
 })

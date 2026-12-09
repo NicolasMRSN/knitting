@@ -19,6 +19,11 @@ describe('createTracker', () => {
   it('starts on row 1, stitch 1 with no counters', () => {
     expect(createTracker({ totalRows: 10, totalStitches: 5 })).toEqual({ row: 1, stitch: 1, totalRows: 10, totalStitches: 5, counters: [] })
   })
+  it('has no last row when the total is left out (open-ended pattern)', () => {
+    const tracker = createTracker({ totalStitches: 5 })
+    expect(tracker).toEqual({ row: 1, stitch: 1, totalStitches: 5, counters: [] })
+    expect('totalRows' in tracker).toBe(false)
+  })
   it('rejects empty charts', () => {
     expect(() => createTracker({ totalRows: 0, totalStitches: 5 })).toThrow(RangeError)
     expect(() => createTracker({ totalRows: 5, totalStitches: 0 })).toThrow(RangeError)
@@ -26,6 +31,13 @@ describe('createTracker', () => {
 })
 
 describe('NEXT_ROW / PREV_ROW', () => {
+  it('never stops on a last row when there is no total', () => {
+    const open: TrackerState = createTracker({ totalStitches: 1 })
+    const far = { ...open, row: 5000 }
+    expect(reduce(far, { type: 'NEXT_ROW' }).state.row).toBe(5001)
+    expect(reduce(reduce(far, { type: 'NEXT_ROW' }).state, { type: 'PREV_ROW' }).state).toEqual(far)
+  })
+
   it('moves the row pointer and keeps the marked column', () => {
     const s = base({ stitch: 12 })
     const { state } = reduce(s, { type: 'NEXT_ROW' })

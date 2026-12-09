@@ -1,0 +1,139 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { createPageGrid, MARK_COLORS, type PageGrid } from '../../domain/pagegrid'
+import { fakeHandle } from './fakePdfEngine'
+import { GridZone } from './GridZone'
+
+const grid: PageGrid = createPageGrid({
+  id: 'g1',
+  name: 'Talon',
+  documentId: 'd1',
+  page: 2,
+  startRow: 1,
+  box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 },
+  columns: 10,
+  rows: 8,
+})
+
+interface Options {
+  grid?: PageGrid
+  row?: number
+  stitch?: number
+  showRuns?: boolean
+  onCell?: (row: number, column: number) => void
+}
+
+function setup({ grid: shown = grid, row = 1, stitch = 1, showRuns = true, onCell }: Options = {}) {
+  const handle = fakeHandle(4)
+  const onStitch = vi.fn()
+  const user = userEvent.setup()
+  const view = render(
+    <GridZone handle={handle} grid={shown} row={row} stitch={stitch} showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} />,
+  )
+  return { user, handle, onStitch, ...view }
+}
+
+const pageShown = () => waitFor(() => expect(screen.getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+
+const tapCenter = () => {
+  const surface = screen.getByTestId('notes-surface')
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 180, clientY: 260, button: 0 })
+  fireEvent.pointerUp(surface, { pointerId: 1, clientX: 180, clientY: 260 })
+}
+
+describe('<GridZone />', () => {
+  it('montre seulement la zone de la grille, recadrée dans la page du PDF, avec une marge pour les numéros', async () => {
+    const { handle } = setup()
+    await pageShown()
+    await waitFor(() => expect(handle.renders.length).toBeGreaterThan(0))
+    const region = handle.renders.at(-1)?.region
+    expect(handle.renders.at(-1)?.page).toBe(2)
+    expect(region?.x).toBeLessThan(0.1)
+    expect(region?.y).toBeLessThan(0.2)
+    expect((region?.x ?? 0) + (region?.w ?? 0)).toBeGreaterThan(0.9)
+    expect((region?.y ?? 0) + (region?.h ?? 0)).toBeGreaterThan(0.6)
+    expect(region?.w).toBeLessThan(1)
+  })
+
+  it('surligne le rang du diagramme, marque la colonne et numérote la grille', async () => {
+    const { container } = setup({ row: 10, stitch: 3 })
+    await pageShown()
+    const overlay = container.querySelector('.grid-overlay[data-mode="track"]')
+    expect(overlay).toBeInTheDocument()
+    expect(overlay?.querySelectorAll('.grid-row-number')).toHaveLength(8)
+    expect(overlay?.querySelectorAll('.grid-column-number')).toHaveLength(10)
+    expect(container.querySelector('.grid-band')).toBeInTheDocument()
+    expect(container.querySelector('.grid-column')).toBeInTheDocument()
+  })
+
+  it('garde la colonne à portée : barre ▶ ◀ toujours présente', async () => {
+    const { user, onStitch } = setup({ stitch: 3 })
+    expect(screen.getByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 3 / 10')
+    await user.click(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
+    expect(onStitch).toHaveBeenCalledWith(4)
+    await user.click(screen.getByRole('button', { name: 'Colonne précédente (vers la droite)' }))
+    expect(onStitch).toHaveBeenLastCalledWith(2)
+  })
+
+  it('déplace la colonne en touchant une case', async () => {
+    const { onStitch } = setup()
+    await pageShown()
+    tapCenter()
+    expect(onStitch).toHaveBeenCalledOnce()
+    const [column] = onStitch.mock.calls[0] as [number]
+    expect(column).toBeGreaterThanOrEqual(1)
+    expect(column).toBeLessThanOrEqual(10)
+  })
+
+  it('colore les cases marquées et numérote les suites quand on le demande', async () => {
+    const marks = Object.fromEntries([3, 4, 5, 6, 7].map((column) => [`2,${column}`, MARK_COLORS[0]]))
+    const colored = createPageGrid({ ...grid, marks })
+    const shown = setup({ grid: colored, showRuns: true })
+    await pageShown()
+    expect(shown.container.querySelectorAll('.grid-mark')).toHaveLength(5)
+    expect(shown.container.querySelector('.grid-run')).toHaveTextContent('5')
+    shown.unmount()
+    const hidden = setup({ grid: colored, showRuns: false })
+    await pageShown()
+    expect(hidden.container.querySelector('.grid-run')).not.toBeInTheDocument()
+  })
+
+  it('en coloriage, toucher une case la colore au lieu de déplacer la colonne', async () => {
+    const onCell = vi.fn()
+    const { onStitch } = setup({ onCell })
+    await pageShown()
+    tapCenter()
+    expect(onStitch).not.toHaveBeenCalled()
+    expect(onCell).toHaveBeenCalledOnce()
+    const [row, column] = onCell.mock.calls[0] as [number, number]
+    expect(row).toBeGreaterThanOrEqual(1)
+    expect(row).toBeLessThanOrEqual(8)
+    expect(column).toBeGreaterThanOrEqual(1)
+    expect(column).toBeLessThanOrEqual(10)
+  })
+
+  it('ne considère pas un glissé comme un tap', async () => {
+    const { onStitch } = setup()
+    await pageShown()
+    const surface = screen.getByTestId('notes-surface')
+    fireEvent.pointerDown(surface, { pointerId: 1, clientX: 180, clientY: 260, button: 0 })
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 230, clientY: 300 })
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 230, clientY: 300 })
+    expect(onStitch).not.toHaveBeenCalled()
+  })
+
+  it('montre toute la grille d’emblée (tout voir), jamais calée en haut de page : le rang 1 est en bas', async () => {
+    setup()
+    await pageShown()
+    const page = screen.getByTestId('notes-surface').querySelector<HTMLElement>('.notes-page')
+    // translate(Xpx, Ypx) scale(S) : le conteneur est plus haut que la grille, qui flotte donc au milieu (Y > 0).
+    const offsetY = Number.parseFloat(page?.style.transform.split(',')[1] ?? '')
+    expect(offsetY).toBeGreaterThan(0)
+  })
+
+  it('porte le nom de la grille, pour les lecteurs d’écran', () => {
+    setup()
+    expect(screen.getByRole('region', { name: 'Grille suivie : Talon' })).toBeInTheDocument()
+  })
+})

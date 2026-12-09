@@ -19,11 +19,31 @@ function setup(onCreate: (input: NewProjectInput) => Promise<string | null> = as
 const submit = () => screen.getByRole('button', { name: 'Créer le projet' })
 
 describe('<NewProjectScreen />', () => {
-  it('démarre avec une section à remplir, et ne crée rien tant qu’elle est incomplète', () => {
+  it('démarre avec une section sans rangs : le nombre de rangs est facultatif, le rang se compte sans fin', () => {
     setup()
     expect(screen.getByLabelText('Nom de la section 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rangs de la section 1')).toHaveAccessibleDescription(/facultatif/i)
+    expect(submit()).toBeEnabled()
+    expect(screen.getByText(/sans fin/)).toBeInTheDocument()
+  })
+
+  it('crée un projet sans section quand on ne donne pas de rangs', async () => {
+    const { user, create } = setup()
+    await user.type(screen.getByLabelText('Nom du projet'), 'Chaussettes')
+    await user.click(submit())
+    const input = must(create.mock.calls[0])[0]
+    expect(input.name).toBe('Chaussettes')
+    expect(input.sections).toEqual([])
+  })
+
+  it('demande les rangs de chaque section dès qu’il y en a plusieurs', async () => {
+    const { user } = setup()
+    await user.click(screen.getByRole('button', { name: 'Ajouter une section' }))
     expect(submit()).toBeDisabled()
-    expect(screen.getByText('Total : 0 rang')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Rangs de la section 1'), '20')
+    await user.type(screen.getByLabelText('Rangs de la section 2'), '30')
+    expect(submit()).toBeEnabled()
+    expect(screen.queryByText(/sans fin/)).not.toBeInTheDocument()
   })
 
   it('additionne les rangs des sections et ajoute ou retire des sections', async () => {

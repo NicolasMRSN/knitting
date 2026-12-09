@@ -101,6 +101,13 @@ function transform() {
   return { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) }
 }
 
+/** Un cran de zoom (×1,25) à Ctrl + molette, au centre du conteneur : le seul zoom à la souris, comme le pincement au doigt. */
+const zoomIn = (times = 1) => {
+  for (let i = 0; i < times; i++) {
+    fireEvent.wheel(screen.getByTestId('notes-surface'), { ctrlKey: true, deltaY: -Math.log(1.25) / 0.002, clientX: 180, clientY: 260 })
+  }
+}
+
 describe('<NotesPane /> — documents', () => {
   it("invite à ajouter le PDF du patron quand il n'y en a pas, et passe le fichier choisi", async () => {
     const { user, onAdd } = setup({ documents: [], selected: undefined, status: 'idle' })
@@ -168,20 +175,18 @@ describe('<NotesPane /> — page zoomable', () => {
     await waitFor(() => expect(transform()).toEqual({ x: 0, y: 0, scale: 0.6 }))
   })
 
-  it('zoome et dézoome aux boutons (jamais un geste seul)', async () => {
-    const { user } = setup()
+  it('n’a pas de boutons de zoom : le pincement (ou Ctrl + molette) suffit et ne gêne pas', async () => {
+    setup()
     await waitFor(() => expect(transform().scale).toBe(0.6))
-    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    expect(screen.queryByRole('button', { name: /zoom|Zoomer|Dézoomer/i })).not.toBeInTheDocument()
+    zoomIn()
     expect(transform().scale).toBeCloseTo(0.75, 2)
-    await user.click(screen.getByRole('button', { name: 'Dézoomer les notes' }))
-    await user.click(screen.getByRole('button', { name: 'Dézoomer les notes' }))
-    expect(transform().scale).toBeCloseTo(0.48, 2)
   })
 
   it('se déplace au doigt une fois zoomée, sans sortir de la page', async () => {
-    const { user } = setup()
+    setup()
     await waitFor(() => expect(transform().scale).toBe(0.6))
-    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    zoomIn()
     const before = transform()
     const surface = screen.getByTestId('notes-surface')
     fireEvent.pointerDown(surface, { pointerId: 1, clientX: 200, clientY: 300 })
@@ -196,9 +201,9 @@ describe('<NotesPane /> — page zoomable', () => {
   })
 
   it('ne sort jamais de la page en glissant trop loin', async () => {
-    const { user } = setup()
+    setup()
     await waitFor(() => expect(transform().scale).toBe(0.6))
-    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    zoomIn()
     const surface = screen.getByTestId('notes-surface')
     fireEvent.pointerDown(surface, { pointerId: 1, clientX: 200, clientY: 300 })
     fireEvent.pointerMove(surface, { pointerId: 1, clientX: -4000, clientY: -4000 })
@@ -236,13 +241,12 @@ describe('<NotesPane /> — page zoomable', () => {
       <NotesPane documents={[chale]} selected={chale} handle={handle} status="ready" error={null} page={1} size="small" clips={noClips} ink={noInk} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={vi.fn()} />,
     )
     expect(await screen.findByRole('alert')).toHaveTextContent("Impossible d'afficher cette page.")
-    expect(screen.getByRole('button', { name: 'Zoomer les notes' })).toBeEnabled()
   })
 
   it('revient à la largeur de page en changeant de page', async () => {
-    const { user, rerender, handle } = setup()
+    const { rerender, handle } = setup()
     await waitFor(() => expect(transform().scale).toBe(0.6))
-    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    zoomIn()
     rerender(
       <NotesPane
         documents={[chale]}
@@ -265,18 +269,13 @@ describe('<NotesPane /> — page zoomable', () => {
   })
 })
 
-describe('<NotesPane /> — boutons de zoom dans un vrai navigateur', () => {
-  // Un navigateur adresse le clic à l'élément qui a « capturé » le pointeur : si la surface capture le
-  // pointeur en touchant −/＋, le bouton ne reçoit jamais son clic (le zoom ne marche plus).
-  it('ne capture pas le pointeur quand on touche −/＋, mais le fait sur la page', async () => {
+describe('<NotesPane /> — la page capture le pointeur dans un vrai navigateur', () => {
+  it('capture le pointeur sur la page pour suivre le doigt hors de la surface', async () => {
     const capture = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { value: capture, configurable: true })
     try {
       setup()
       await screen.findByRole('img', { name: /^Page 2 sur 4/ })
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Zoomer les notes' }), { pointerId: 1 })
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Dézoomer les notes' }), { pointerId: 1 })
-      expect(capture).not.toHaveBeenCalled()
       fireEvent.pointerDown(screen.getByTestId('notes-surface'), { pointerId: 2, clientX: 100, clientY: 100 })
       expect(capture).toHaveBeenCalledWith(2)
     } finally {
@@ -539,8 +538,8 @@ describe('<NotesPane /> — dessin', () => {
   })
 
   it('ne déplace pas la page quand on dessine, même zoomée', async () => {
-    const { user } = await startDrawing()
-    await user.click(screen.getByRole('button', { name: 'Zoomer les notes' }))
+    await startDrawing()
+    zoomIn()
     const before = transform()
     swipe([200, 200], [100, 100])
     expect(transform()).toEqual(before)

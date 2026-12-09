@@ -1,7 +1,10 @@
 import { MARK_COLORS, MARK_COLOR_NAMES, type GridMarks } from '../../domain/pagegrid'
 
 interface GridPaintPanelProps {
-  readonly gridName: string
+  /** Toutes les grilles du patron ; on colore celle qui est choisie. */
+  readonly grids: readonly { readonly id: string; readonly name: string }[]
+  readonly gridId: string
+  readonly onGrid: (id: string) => void
   /** La couleur qui sert : une de la palette fermée. */
   readonly color: string
   readonly marks: GridMarks | undefined
@@ -19,7 +22,8 @@ const plural = (count: number): string => `${count} case${count > 1 ? 's' : ''}`
  * 🪄 sur une grille du PDF : on ne reconnaît pas les symboles (ADR-0007), les cases se colorent à la main, une
  * par une, en les touchant dans le conteneur de la grille. Le panneau garde la palette, le nombre des suites et « Tout effacer ».
  */
-export function GridPaintPanel({ gridName, color, marks, showRuns, onColor, onToggleRuns, onClear, onClose }: GridPaintPanelProps) {
+export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, onColor, onToggleRuns, onClear, onClose }: GridPaintPanelProps) {
+  const gridName = grids.find((candidate) => candidate.id === gridId)?.name ?? ''
   const colorName = MARK_COLOR_NAMES[color] ?? color
   const count = Object.values(marks ?? {}).filter((value) => value === color).length
   return (
@@ -30,6 +34,15 @@ export function GridPaintPanel({ gridName, color, marks, showRuns, onColor, onTo
           Terminer
         </button>
       </div>
+      {grids.length > 1 && (
+        <div role="group" aria-label="Grille à colorier" className="magic-chips">
+          {grids.map((candidate) => (
+            <button key={candidate.id} type="button" className="magic-chip" aria-pressed={candidate.id === gridId} onClick={() => onGrid(candidate.id)}>
+              {candidate.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div role="group" aria-label="Couleurs" className="magic-swatches">
         {MARK_COLORS.map((entry) => (
           <button

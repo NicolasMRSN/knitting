@@ -9,10 +9,10 @@ const gridOf = (id: string, name: string): PageGrid => createPageGrid({ id, name
 const talon = gridOf('g1', 'Talon')
 const pied = gridOf('g2', 'Pied')
 
-function setup(props: { grids?: readonly PageGrid[]; activeId?: string; adding?: boolean; canAdd?: boolean } = {}) {
-  const callbacks = { onAdd: vi.fn(), onFollow: vi.fn(), onRename: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn() }
+function setup(props: { grids?: readonly PageGrid[]; activeId?: string; adding?: boolean; canAdd?: boolean; drawing?: boolean } = {}) {
+  const callbacks = { onAdd: vi.fn(), onDraw: vi.fn(), onFollow: vi.fn(), onRename: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn() }
   const user = userEvent.setup()
-  render(<GridChips grids={props.grids ?? [talon, pied]} activeId={props.activeId ?? 'g1'} adding={props.adding ?? false} canAdd={props.canAdd ?? true} {...callbacks} />)
+  render(<GridChips grids={props.grids ?? [talon, pied]} activeId={props.activeId ?? 'g1'} adding={props.adding ?? false} canAdd={props.canAdd ?? true} drawing={props.drawing ?? false} {...callbacks} />)
   return { user, ...callbacks }
 }
 
@@ -97,5 +97,30 @@ describe('<GridChips />', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onFollow).not.toHaveBeenCalled()
     expect(onRemove).not.toHaveBeenCalled()
+  })
+
+  it('« ✏️ Dessiner » lance le dessin sur la page entière, quand un PDF est ouvert', async () => {
+    const { user, onDraw } = setup()
+    await user.click(screen.getByRole('button', { name: 'Dessiner sur le PDF' }))
+    expect(onDraw).toHaveBeenCalledOnce()
+  })
+
+  it('sans PDF, pendant l’ajout d’une grille ou le dessin : rien à lancer', () => {
+    const { rerender } = render(<div />)
+    rerender(<div />)
+    setup({ canAdd: false })
+    expect(screen.getByRole('button', { name: 'Dessiner sur le PDF' })).toBeDisabled()
+  })
+
+  it('pendant le dessin, les pastilles et « ＋ Grille » se mettent de côté', () => {
+    setup({ drawing: true })
+    expect(screen.getByRole('button', { name: 'Dessiner sur le PDF' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Pied' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Ajouter une grille' })).toBeDisabled()
+  })
+
+  it('« ＋ Grille » est là même sans aucune grille encore', () => {
+    setup({ grids: [] })
+    expect(screen.getByRole('button', { name: 'Ajouter une grille' })).toBeEnabled()
   })
 })

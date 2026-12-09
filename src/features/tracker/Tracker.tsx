@@ -76,6 +76,10 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   const [magicOpen, setMagicOpen] = useState(false)
   // Couleur qui sert à colorer les cases d'une grille du PDF (patron écrit, 🪄).
   const [paintColor, setPaintColor] = useState<string>(MARK_COLORS[0])
+  // La grille qu'on colore : n'importe laquelle du patron, pas forcément la suivie (la suivie par défaut).
+  // On gribouille sur la page entière du PDF, dans la fenêtre du haut (patron écrit).
+  const [drawing, setDrawing] = useState(false)
+  const [paintGridId, setPaintGridId] = useState<string | undefined>(undefined)
   const magic = useMagicEditor({
     chart: DEMO_CHART,
     markers: project?.markers ?? NO_MARKERS,
@@ -152,13 +156,20 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   }
   const settingUp = gridSetup.setup !== null
   // Le conteneur de la grille suivie : seulement quand son PDF est celui qu'on regarde, et pas pendant l'ajout d'une grille.
-  const zoneHandle = followed && pdf.handle && selectedPdfId === followed.documentId && !settingUp ? pdf.handle : null
   const paintOpen = magicOpen && !hasChart && followed !== undefined
+  const shownGrid = paintOpen ? (grids.find((candidate) => candidate.id === paintGridId) ?? followed) : followed
+  const zoneHandle = shownGrid && pdf.handle && selectedPdfId === shownGrid.documentId && !settingUp && !drawing ? pdf.handle : null
   const anyMagicOpen = (magicOpen && hasChart) || paintOpen
   const startNewGrid = () => {
     if (notesSize === 'min') setNotesSize('small')
     setActiveClipId(null)
+    setDrawing(false)
     gridSetup.start()
+  }
+  const startDrawing = () => {
+    gridSetup.cancel()
+    setActiveClipId(null)
+    setDrawing(true)
   }
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
@@ -185,7 +196,10 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             className="mode-button"
             aria-pressed={anyMagicOpen}
             aria-label="Marqueurs magiques"
-            onClick={() => setMagicOpen(!anyMagicOpen)}
+            onClick={() => {
+              setPaintGridId(undefined)
+              setMagicOpen(!anyMagicOpen)
+            }}
           >
             🪄
           </button>
@@ -236,13 +250,15 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
         />
       )}
-      {!hasChart && !anyMagicOpen && (grids.length > 0 || settingUp) && (
+      {!hasChart && !anyMagicOpen && (grids.length > 0 || settingUp || pdf.documents.length > 0) && (
         <GridChips
           grids={grids}
           activeId={project.activeGridId}
           adding={settingUp}
           canAdd={pdf.handle !== null}
           onAdd={startNewGrid}
+          drawing={drawing}
+          onDraw={startDrawing}
           onFollow={(id) => {
             const grid = grids.find((candidate) => candidate.id === id)
             if (grid) showGrid(grid)
@@ -266,15 +282,16 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           </button>
         </p>
       )}
-      {zoneHandle && followed && (
+      {zoneHandle && shownGrid && (
         <GridZone
           handle={zoneHandle}
-          grid={followed}
+          grid={shownGrid}
           row={tracker.row}
           stitch={tracker.stitch}
           showRuns={project.showRunCounts}
           onStitch={setStitch}
-          {...(paintOpen ? { onCell: (cellRow: number, column: number) => change((current, at) => toggleGridMark(current, followed.id, cellRow, column, paintColor, at)) } : {})}
+          strokes={ink.strokes}
+          {...(paintOpen ? { onCell: (cellRow: number, column: number) => change((current, at) => toggleGridMark(current, shownGrid.id, cellRow, column, paintColor, at)) } : {})}
         />
       )}
       {!anyMagicOpen && (
@@ -296,19 +313,28 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           fill={!hasChart && !zoneHandle}
           {...(hasChart
             ? {}
-            : { grids: { all: grids, activeId: project.activeGridId, row: tracker.row, stitch: tracker.stitch, showRuns: project.showRunCounts, setup: gridSetup } })}
+            : { grids: { all: grids, setup: gridSetup }, drawing, onDrawingChange: setDrawing })}
         />
       )}
-      {paintOpen && followed && (
+      {paintOpen && shownGrid && (
         <GridPaintPanel
-          gridName={followed.name}
+          grids={grids}
+          gridId={shownGrid.id}
+          onGrid={(id) => {
+            const grid = grids.find((candidate) => candidate.id === id)
+            if (grid) showGrid(grid)
+            setPaintGridId(id)
+          }}
           color={paintColor}
-          marks={followed.marks}
+          marks={shownGrid.marks}
           showRuns={project.showRunCounts}
           onColor={setPaintColor}
           onToggleRuns={(showRunCounts) => patch({ showRunCounts })}
-          onClear={(color) => change((current, at) => clearGridMarks(current, followed.id, color, at))}
-          onClose={() => setMagicOpen(false)}
+          onClear={(color) => change((current, at) => clearGridMarks(current, shownGrid.id, color, at))}
+          onClose={() => {
+            setPaintGridId(undefined)
+            setMagicOpen(false)
+          }}
         />
       )}
       {magicOpen && hasChart && (
@@ -385,6 +411,7 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           documentRepository={documentRepository}
           project={project}
           onImported={replace}
+          onAddPdf={(file) => void pdf.addFile(file)}
           onAttachmentsImported={() => setAttachmentsRevision((revision) => revision + 1)}
         />
       )}

@@ -148,6 +148,27 @@ export function moveCorner(box: GridBox, corner: Corner, x: number, y: number): 
   return { ...box, right: clamp(x, box.left + MIN_BOX_SIDE, 1), bottom: clamp(y, box.top + MIN_BOX_SIDE, 1) }
 }
 
+/** Ramène une valeur (fraction de la page) sur le filet le plus proche, s'il est à moins de `tolerance` ; sinon la laisse libre. */
+export function snapToLines(value: number, lines: readonly number[], tolerance: number): number {
+  let best = value
+  let bestGap = tolerance
+  for (const line of lines) {
+    const gap = Math.abs(line - value)
+    if (gap <= bestGap) {
+      best = line
+      bestGap = gap
+    }
+  }
+  return best
+}
+
+/** La colonne sous une abscisse de la page (fractions 0–1) ; hors du cadre, la colonne du bord le plus proche. */
+export function columnAtX(grid: GridProposal, x: number): number {
+  const { box, columns } = grid
+  const column = Math.floor((box.right - x) / ((box.right - box.left) / columns)) + 1
+  return clamp(column, 1, columns)
+}
+
 /** La case sous un point de la page (fractions 0–1) ; `null` hors du cadre. Rang 1 en bas, colonne 1 à droite. */
 export function cellAt(grid: GridProposal, x: number, y: number): { readonly row: number; readonly column: number } | null {
   const { box, columns, rows } = grid

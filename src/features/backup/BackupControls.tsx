@@ -15,9 +15,13 @@ interface BackupControlsProps {
   readonly onImported: (project: Project) => void
   /** Appelé quand l'importation a touché aux PDF ou aux captures : l'écran doit les relire. */
   readonly onAttachmentsImported: () => void
+  /** Un PDF choisi à la place d'une sauvegarde : il rejoint le patron, comme avec « ＋ PDF » des notes. */
+  readonly onAddPdf: (file: File) => void
 }
 
 const REVOKE_DELAY_MS = 10_000
+
+const isPdf = (file: File): boolean => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
 
 function download(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -30,8 +34,8 @@ function download(blob: Blob, filename: string): void {
 }
 
 /**
- * Export / import JSON, toujours disponible (CLAUDE.md règle 4, ADR-0005) : sur iPhone, le fichier
- * peut être rangé dans iCloud Drive depuis la feuille de partage, sans API iCloud.
+ * Export JSON et import (une sauvegarde JSON, ou un PDF de plus pour le patron), toujours disponibles (CLAUDE.md
+ * règle 4, ADR-0005) : sur iPhone, le fichier peut être rangé dans iCloud Drive depuis la feuille de partage, sans API iCloud.
  */
 export function BackupControls({
   repository,
@@ -39,6 +43,7 @@ export function BackupControls({
   project,
   onImported,
   onAttachmentsImported,
+  onAddPdf,
 }: BackupControlsProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<Message | null>(null)
@@ -60,6 +65,7 @@ export function BackupControls({
     const file = input.files?.[0]
     input.value = '' // permet de rechoisir le même fichier
     if (!file) return
+    if (isPdf(file)) return onAddPdf(file)
     if (file.size > MAX_BACKUP_CHARS) {
       setMessage({ kind: 'error', text: BACKUP_TOO_LARGE })
       return
@@ -83,14 +89,14 @@ export function BackupControls({
         <button type="button" aria-label="Exporter une sauvegarde" onClick={() => void handleExport()}>
           Exporter
         </button>
-        <button type="button" aria-label="Importer une sauvegarde" onClick={() => inputRef.current?.click()}>
-          Importer
+        <button type="button" aria-label="Importer un PDF ou une sauvegarde" onClick={() => inputRef.current?.click()}>
+          Importer…
         </button>
         <input
           ref={inputRef}
           type="file"
-          accept=".json,application/json"
-          aria-label="Fichier de sauvegarde"
+          accept=".json,application/json,.pdf,application/pdf"
+          aria-label="Fichier à importer"
           className="visually-hidden"
           tabIndex={-1}
           onChange={(event) => void handleFile(event)}

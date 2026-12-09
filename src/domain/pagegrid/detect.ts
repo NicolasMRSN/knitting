@@ -56,26 +56,48 @@ function regularChain(positions: readonly number[]): number[] {
   return best
 }
 
+/** Les filets trouvés sur la page, en fractions de la page (0–1) : on y aimante les coins du cadre. */
+export interface PageLines {
+  readonly vertical: readonly number[]
+  readonly horizontal: readonly number[]
+}
+
+/** Ce que la page a donné : une proposition de grille (si les filets en font une) et tous les filets. */
+export interface PageDetection {
+  readonly proposal: GridProposal | null
+  readonly lines: PageLines
+}
+
 /**
- * Propose le cadre, les colonnes et les rangs d'une grille de diagramme : les filets horizontaux et
- * verticaux au pas régulier. Une proposition, jamais une certitude (ADR-0007) : à valider ou corriger.
+ * Analyse une page : les filets longs (horizontaux et verticaux) et, quand ils forment une grille au pas
+ * régulier, le cadre, les colonnes et les rangs. Une proposition, jamais une certitude (ADR-0007) : à valider ou corriger.
  */
-export function detectGrid({ width, height, gray }: GrayImage): GridProposal | null {
+export function detectPage({ width, height, gray }: GrayImage): PageDetection {
   const at = (x: number, y: number) => gray[y * width + x] as number
-  const horizontal = regularChain(linePositions(longestRuns(height, width, (y, x) => at(x, y)), MIN_LINE_FRACTION * width))
-  const vertical = regularChain(linePositions(longestRuns(width, height, (x, y) => at(x, y)), MIN_LINE_FRACTION * height))
-  if (horizontal.length < MIN_LINES || vertical.length < MIN_LINES) return null
+  const horizontalLines = linePositions(longestRuns(height, width, (y, x) => at(x, y)), MIN_LINE_FRACTION * width)
+  const verticalLines = linePositions(longestRuns(width, height, (x, y) => at(x, y)), MIN_LINE_FRACTION * height)
   // Une position est l'indice d'un pixel : son centre est une demi-case plus loin.
-  const edge = (positions: readonly number[], size: number, last: boolean) =>
-    ((last ? (positions[positions.length - 1] as number) : (positions[0] as number)) + 0.5) / size
-  return {
-    box: {
-      left: edge(vertical, width, false),
-      top: edge(horizontal, height, false),
-      right: edge(vertical, width, true),
-      bottom: edge(horizontal, height, true),
-    },
-    columns: vertical.length - 1,
-    rows: horizontal.length - 1,
+  const fraction = (position: number, size: number) => (position + 0.5) / size
+  const lines: PageLines = {
+    vertical: verticalLines.map((position) => fraction(position, width)),
+    horizontal: horizontalLines.map((position) => fraction(position, height)),
   }
+  const horizontal = regularChain(horizontalLines)
+  const vertical = regularChain(verticalLines)
+  if (horizontal.length < MIN_LINES || vertical.length < MIN_LINES) return { proposal: null, lines }
+  const first = (positions: readonly number[], size: number) => fraction(positions[0] as number, size)
+  const last = (positions: readonly number[], size: number) => fraction(positions[positions.length - 1] as number, size)
+  return {
+    proposal: {
+      box: { left: first(vertical, width), top: first(horizontal, height), right: last(vertical, width), bottom: last(horizontal, height) },
+      columns: vertical.length - 1,
+      rows: horizontal.length - 1,
+    },
+    lines,
+  }
+}
+
+/** Propose le cadre, les colonnes et les rangs d'une grille de diagramme ; `null` quand les filets n'en font pas une. */
+export function detectGrid(image: GrayImage): GridProposal | null {
+  return detectPage(image).proposal
 }

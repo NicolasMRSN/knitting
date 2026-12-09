@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectGrid, type GrayImage } from './detect'
+import { detectGrid, detectPage, type GrayImage } from './detect'
 
 interface Drawing {
   /** Abscisses des lignes verticales, en pixels. */
@@ -78,5 +78,28 @@ describe('detectGrid', () => {
     const image = draw(400, 300, { vertical: evenly(50, 30, 6), horizontal: evenly(40, 25, 5) })
     const light = { ...image, gray: Uint8Array.from(image.gray, (value) => (value === 0 ? 170 : value)) }
     expect(detectGrid(light)).toMatchObject({ columns: 5, rows: 4 })
+  })
+})
+
+describe('detectPage', () => {
+  it('rend la proposition et tous les filets trouvés, en fractions de la page', () => {
+    const image = draw(400, 300, { vertical: evenly(50, 30, 6), horizontal: evenly(40, 25, 5) })
+    const { proposal, lines } = detectPage(image)
+    expect(proposal).toEqual(detectGrid(image))
+    expect(lines.vertical).toHaveLength(6)
+    expect(lines.horizontal).toHaveLength(5)
+    expect(lines.vertical[0]).toBeCloseTo(50.5 / 400, 3)
+    expect(lines.horizontal[4]).toBeCloseTo(140.5 / 300, 3)
+  })
+
+  it('garde aussi les filets qui ne font pas une grille : on peut s’y aimanter', () => {
+    // Un seul trait horizontal long : pas de grille, mais un filet où poser un coin.
+    const gray = new Uint8Array(200 * 100).fill(255)
+    for (let x = 20; x < 180; x++) gray[50 * 200 + x] = 0
+    const { proposal, lines } = detectPage({ width: 200, height: 100, gray })
+    expect(proposal).toBeNull()
+    expect(lines.horizontal).toHaveLength(1)
+    expect(lines.horizontal[0]).toBeCloseTo(50.5 / 100, 3)
+    expect(lines.vertical).toEqual([])
   })
 })

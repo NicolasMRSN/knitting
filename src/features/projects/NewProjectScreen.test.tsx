@@ -160,4 +160,11 @@ describe('<NewProjectScreen /> — nom proposé (Ravelry)', () => {
     await user.click(submit())
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Skratstillet Pullover (bleu)' }))
   })
+
+  it('explique à quoi servent les sections, avec un exemple, et dit qu’elles sont facultatives', async () => {
+    setup()
+    expect(screen.getByRole('heading', { name: /Sections.*facultatif/i })).toBeInTheDocument()
+    expect(screen.getByText(/Découpez le patron en parties/)).toHaveTextContent(/Corps · rang 12 sur 100/)
+    expect(screen.getByText(/Découpez le patron en parties/)).toHaveTextContent(/Sans section/)
+  })
 })

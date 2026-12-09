@@ -4,6 +4,7 @@ import {
   FULL_PAGE,
   fitWidthView,
   localToPagePoint,
+  panToInclude,
   regionFrame,
   renderScale,
   strokeAt,
@@ -16,7 +17,6 @@ import type { InkSettings, InkTool } from './InkBar'
 import { InkLayer, type LiveStroke } from './InkLayer'
 import type { PdfDocumentHandle } from './pdfEngine'
 
-const ZOOM_STEP = 1.25
 const WHEEL_ZOOM_SPEED = 0.002
 /** En dessous, le conteneur est masqué ou en cours de mise en page : on ne calcule rien. */
 const MIN_VIEWPORT_PX = 30
@@ -24,6 +24,8 @@ const MIN_VIEWPORT_PX = 30
 const ERASER_RADIUS_PX = 14
 /** Un doigt qui bouge de moins que ça entre le toucher et le relâché a tapé : il n'a pas déplacé la vue. */
 const TAP_SLOP_PX = 8
+/** Distance au bord à laquelle le marqueur suivi est ramené quand il sortirait de l'écran. */
+const REVEAL_MARGIN_PX = 24
 
 type Gesture =
   | { readonly type: 'pinch'; readonly start: PinchStart }
@@ -35,6 +37,8 @@ type Gesture =
 export interface PageViewHandle {
   /** Zone visible, en coordonnées normalisées de la page ; `null` tant que la page n'est pas prête. */
   visibleRegion(): Region | null
+  /** Garde ce point de la page (fractions 0–1) à l'écran en déplaçant la vue au minimum ; rien à faire tant qu'on n'a pas zoomé ou déplacé. */
+  reveal(point: InkPoint): void
 }
 
 interface PageViewProps {
@@ -62,8 +66,8 @@ interface PageViewProps {
 
 /**
  * Une page du PDF, ou une zone de page, dans un conteneur fixe : une seule transformation (échelle +
- * déplacement), comme la grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts et boutons −/＋ ;
- * jamais un geste seul. Le parent change de `key` à chaque page ou capture : la vue repart à la largeur.
+ * déplacement), comme la grille (CLAUDE.md règle 9). Glisser, pincer à deux doigts (ou Ctrl + molette) :
+ * pas de boutons de zoom sur le PDF, ils gênaient le placement des coins d'une grille. Le parent change de `key` à chaque page ou capture : la vue repart à la largeur.
  */
 export function PageView({ handle, page, label, region = FULL_PAGE, start = 'width', ref, strokes = [], ink = null, onStroke, onErase, overlay, onTap }: PageViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -122,8 +126,13 @@ export function PageView({ handle, page, label, region = FULL_PAGE, start = 'wid
     ref,
     () => ({
       visibleRegion: () => (frame && view ? visibleRegion(frame, view, region) : null),
+      reveal: (point) => {
+        if (!frame || !view || !pageSize) return
+        const next = panToInclude(frame, view, region, pageSize, point, REVEAL_MARGIN_PX)
+        if (next !== view) setUserView(next)
+      },
     }),
-    [frame, view, region],
+    [frame, view, region, pageSize],
   )
 
   const toLocal = (event: { clientX: number; clientY: number }): Point => {
@@ -195,8 +204,6 @@ export function PageView({ handle, page, label, region = FULL_PAGE, start = 'wid
   }
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    // Les boutons −/＋ sont dans la surface : s'ils ne reçoivent pas leur clic, le zoom ne marche pas.
-    if (event.target instanceof Element && event.target.closest('.notes-zoom')) return
     // Un clic droit ou du milieu n'est ni un trait ni un déplacement.
     if (event.pointerType === 'mouse' && event.button !== 0) return
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -240,10 +247,6 @@ export function PageView({ handle, page, label, region = FULL_PAGE, start = 'wid
     if (pointers.current.size > 0) startGesture()
   }
 
-  const zoomBy = (factor: number) => {
-    if (frame && view) setUserView(zoomAt(frame, view, view.scale * factor, viewport.width / 2, viewport.height / 2))
-  }
-
   const contentStyle: CSSProperties | undefined =
     view && frame
       ? {
@@ -276,14 +279,6 @@ export function PageView({ handle, page, label, region = FULL_PAGE, start = 'wid
           Impossible d'afficher cette page.
         </p>
       )}
-      <div className="notes-zoom">
-        <button type="button" aria-label="Dézoomer les notes" onClick={() => zoomBy(1 / ZOOM_STEP)}>
-          −
-        </button>
-        <button type="button" aria-label="Zoomer les notes" onClick={() => zoomBy(ZOOM_STEP)}>
-          ＋
-        </button>
-      </div>
     </div>
   )
 }

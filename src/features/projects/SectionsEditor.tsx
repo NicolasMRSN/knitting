@@ -76,8 +76,11 @@ export function SectionsEditor({ drafts, check, onChange }: SectionsEditorProps)
 
   return (
     <>
-      <h2>Sections</h2>
-      <small>Un nom et un nombre de rangs par partie du patron. Le rang suivi court sur le total. Le nombre de rangs est facultatif.</small>
+      <h2>Sections (facultatif)</h2>
+      <small>
+        Découpez le patron en parties (Dos, Manches…) pour voir où vous en êtes : l'écran affiche par exemple « Corps · rang 12 sur 100 ».
+        Le rang suivi reste un seul, du début à la fin du patron. Sans section, le rang se compte tout simplement.
+      </small>
       {drafts.map((draft, index) => (
         <div className="section-row" key={draft.key}>
           <label className="field">

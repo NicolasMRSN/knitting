@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Clip, PatternDocument } from '../../domain/documents'
-import { createPageGrid, DEFAULT_PROPOSAL, MARK_COLORS, type GridProposal, type PageGrid } from '../../domain/pagegrid'
+import { createPageGrid, DEFAULT_PROPOSAL, type GridProposal, type PageDetection, type PageGrid } from '../../domain/pagegrid'
 import { fakeHandle } from './fakePdfEngine'
 import { NotesPane } from './NotesPane'
 import { useGridSetup, type NewGrid } from './useGridSetup'
@@ -18,14 +18,10 @@ const gridOf = (id: string, name: string, page: number, over: Partial<Parameters
 
 interface Options {
   all?: readonly PageGrid[]
-  activeId?: string
-  detect?: () => Promise<GridProposal | null>
+  detect?: () => Promise<PageDetection>
   clips?: readonly Clip[]
   activeClipId?: string | null
   withGrids?: boolean
-  row?: number
-  stitch?: number
-  showRuns?: boolean
 }
 
 interface Callbacks {
@@ -34,15 +30,25 @@ interface Callbacks {
   onRemove: (id: string) => void
 }
 
-/** Le suivi tient l'ajout de grille (useGridSetup) : le bouton « Régler » joue le rôle de la fiche d'une grille. */
-function Harness({ options, callbacks, detect }: { options: Options; callbacks: Callbacks; detect: () => Promise<GridProposal | null> }) {
-  const { all = [], activeId, clips = [], activeClipId = null, withGrids = true, row = 1, stitch = 1, showRuns = false } = options
+/**
+ * Le suivi tient l'ajout de grille (useGridSetup) et le dessin : « Ajouter une grille », « Régler » et « Dessiner » jouent
+ * le rôle de la rangée des grilles, au-dessus du conteneur. La zone de rappel, elle, ne propose plus rien de tout ça.
+ */
+function Harness({ options, callbacks, detect }: { options: Options; callbacks: Callbacks; detect: () => Promise<PageDetection> }) {
+  const { all = [], clips = [], activeClipId = null, withGrids = true } = options
   const [handle] = useState(() => fakeHandle(4))
+  const [drawing, setDrawing] = useState(false)
   const setup = useGridSetup({ handle, documentId: 'a', page: 2, ...callbacks, detect })
   const clipApi = { clips, error: null, add: vi.fn(), rename: vi.fn(), remove: vi.fn() }
   const first = all[0]
   return (
     <>
+      <button type="button" onClick={() => setup.start()}>
+        Ajouter une grille
+      </button>
+      <button type="button" onClick={() => { setup.cancel(); setDrawing(true) }}>
+        Dessiner
+      </button>
       {first && (
         <button type="button" onClick={() => setup.edit(first)}>
           Régler {first.name}
@@ -64,7 +70,7 @@ function Harness({ options, callbacks, detect }: { options: Options; callbacks: 
         onSize={vi.fn()}
         onSelectClip={vi.fn()}
         fill
-        {...(withGrids ? { grids: { all, activeId, row, stitch, showRuns, setup } } : {})}
+        {...(withGrids ? { grids: { all, setup }, drawing, onDrawingChange: setDrawing } : {})}
       />
     </>
   )
@@ -72,7 +78,7 @@ function Harness({ options, callbacks, detect }: { options: Options; callbacks: 
 
 function setup(options: Options = {}) {
   const callbacks = { onCreate: vi.fn(), onUpdate: vi.fn(), onRemove: vi.fn() }
-  const detect = vi.fn(options.detect ?? (async () => proposal))
+  const detect = vi.fn(options.detect ?? (async () => ({ proposal, lines: { vertical: [], horizontal: [] } })))
   const user = userEvent.setup()
   const view = render(<Harness options={options} callbacks={callbacks} detect={detect} />)
   return { user, detect, ...callbacks, ...view }
@@ -81,69 +87,65 @@ function setup(options: Options = {}) {
 /** Attend que la page soit affichée : avant, aucun calque n'existe, et un « absent » ne prouverait rien. */
 const pageShown = () => waitFor(() => expect(screen.getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
 
-const addButton = () => screen.getByRole('button', { name: 'Ajouter une grille à cette page' })
+const addButton = () => screen.getByRole('button', { name: 'Ajouter une grille' })
 
-describe('<NotesPane /> — grilles repérées sur le PDF', () => {
-  it('ne propose pas de grille hors patron écrit (le projet a déjà la sienne)', () => {
-    setup({ withGrids: false })
-    expect(screen.queryByRole('button', { name: /grille/i })).not.toBeInTheDocument()
+describe('<NotesPane /> — pose des grilles repérées sur le PDF', () => {
+  it('ne propose aucun ajout de grille dans la zone de rappel : un seul endroit, en haut', async () => {
+    setup()
+    await pageShown()
+    const notes = screen.getByRole('region', { name: 'Notes et page du PDF' })
+    expect(within(notes).queryByRole('button', { name: /grille/i })).not.toBeInTheDocument()
+    expect(within(notes).queryByRole('button', { name: 'Dessiner sur la page' })).not.toBeInTheDocument()
   })
 
-  it('« ＋ Grille » ouvre le réglage à la main, cadre au milieu de la page, sans rien chercher', async () => {
+  it('hors patron écrit, le bouton ✏️ des notes reste', async () => {
+    setup({ withGrids: false })
+    await pageShown()
+    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toBeInTheDocument()
+  })
+
+  it('ajouter une grille lance tout de suite la recherche, puis propose le cadre trouvé, à ajuster aux coins', async () => {
     const { user, detect, onCreate, container } = setup()
     await user.click(addButton())
+    expect(detect).toHaveBeenCalledOnce()
+    expect(await screen.findByText(/Grille trouvée automatiquement/)).toBeInTheDocument()
     expect(container.querySelector('.grid-overlay[data-mode="manual"]')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Coin haut gauche du cadre' })).toBeInTheDocument()
-    expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(DEFAULT_PROPOSAL.columns)
-    expect(detect).not.toHaveBeenCalled()
+    expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(10)
+    expect(onCreate).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Utiliser cette grille' }))
-    expect(onCreate).toHaveBeenCalledWith({ documentId: 'a', page: 2, ...DEFAULT_PROPOSAL })
+    expect(onCreate).toHaveBeenCalledWith({ documentId: 'a', page: 2, ...proposal })
     expect(container.querySelector('.grid-bar')).not.toBeInTheDocument()
   })
 
-  it('« Reconnaître la grille » la propose en surimpression, et ne l’enregistre qu’une fois validée', async () => {
-    const { user, onCreate, container } = setup()
+  it('« Chercher à nouveau » relance la recherche', async () => {
+    const { user, detect } = setup()
     await user.click(addButton())
-    await user.click(screen.getByRole('button', { name: /Reconnaître la grille/ }))
-    expect(await screen.findByText('10 colonnes × 8 rangs')).toBeInTheDocument()
-    expect(container.querySelector('.grid-overlay[data-mode="proposal"]')).toBeInTheDocument()
-    expect(onCreate).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Utiliser' }))
-    expect(onCreate).toHaveBeenCalledWith({ documentId: 'a', page: 2, ...proposal })
+    await user.click(await screen.findByRole('button', { name: /Chercher à nouveau/ }))
+    await waitFor(() => expect(detect).toHaveBeenCalledTimes(2))
   })
 
-  it('ignorer la proposition ramène au réglage ; ajuster le garde avec les valeurs trouvées', async () => {
-    const { user } = setup()
+  it('dit quand rien n’est reconnu, avec le cadre au milieu de la page à régler à la main', async () => {
+    const { user } = setup({ detect: async () => ({ proposal: null, lines: { vertical: [], horizontal: [] } }) })
     await user.click(addButton())
-    await user.click(screen.getByRole('button', { name: /Reconnaître la grille/ }))
-    await user.click(await screen.findByRole('button', { name: 'Ignorer' }))
-    expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(DEFAULT_PROPOSAL.columns)
-    await user.click(screen.getByRole('button', { name: /Reconnaître la grille/ }))
-    await user.click(await screen.findByRole('button', { name: 'Ajuster' }))
-    expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(10)
-    await user.click(screen.getByRole('button', { name: 'Plus de rangs' }))
-    expect(screen.getByRole('spinbutton', { name: 'Rangs' })).toHaveValue(9)
-  })
-
-  it('dit quand rien n’est reconnu, et laisse régler à la main', async () => {
-    const { user } = setup({ detect: async () => null })
-    await user.click(addButton())
-    await user.click(screen.getByRole('button', { name: /Reconnaître la grille/ }))
     expect(await screen.findByText(/Aucune grille trouvée/)).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(DEFAULT_PROPOSAL.columns)
     expect(screen.getByRole('button', { name: 'Utiliser cette grille' })).toBeInTheDocument()
   })
 
-  it('met le focus sur la barre au démarrage, puis le rend au bouton à la fin', async () => {
-    const { user } = setup()
+  it('annonce la recherche, qu’on peut abandonner', async () => {
+    const { user, onCreate } = setup({ detect: () => new Promise(() => undefined) })
     await user.click(addButton())
-    expect(document.querySelector('.grid-bar')?.contains(document.activeElement)).toBe(true)
+    expect(screen.getByRole('status')).toHaveTextContent('Recherche de la grille')
     await user.click(screen.getByRole('button', { name: 'Annuler' }))
-    expect(addButton()).toHaveFocus()
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('Échap abandonne l’ajout sans rien enregistrer', async () => {
     const { user, onCreate, container } = setup()
     await user.click(addButton())
+    await screen.findByRole('button', { name: 'Utiliser cette grille' })
     await user.keyboard('{Escape}')
     expect(container.querySelector('.grid-bar')).not.toBeInTheDocument()
     expect(onCreate).not.toHaveBeenCalled()
@@ -153,43 +155,43 @@ describe('<NotesPane /> — grilles repérées sur le PDF', () => {
     const talon = gridOf('g1', 'Talon', 2)
     const pied = gridOf('g2', 'Pied', 2, { box: { left: 0.1, top: 0.65, right: 0.9, bottom: 0.9 }, columns: 6, rows: 4 })
 
-    it('surligne le rang et marque la colonne de la grille suivie ; les autres sont en pointillés avec leur nom', async () => {
-      const { container } = setup({ all: [talon, pied], activeId: 'g1', row: 10, stitch: 3 })
+    it('au repos, la page est nue : ni rang, ni colonne, ni pointillés (le suivi est dans le conteneur de la grille)', async () => {
+      const { container } = setup({ all: [talon, pied] })
       await pageShown()
-      const track = container.querySelector('.grid-overlay[data-mode="track"]')
-      expect(track).toBeInTheDocument()
-      // Rang 10 du projet = rang 2 d'un diagramme de 8 rangs : la bande commence à 0,6 − 2 × 0,05 = 0,5.
-      expect(Number(track?.querySelector('.grid-band')?.getAttribute('y'))).toBeCloseTo(0.5)
-      expect(container.querySelector('.grid-overlay[data-mode="other"]')).toBeInTheDocument()
-      expect(screen.getByText('Pied')).toHaveClass('grid-name')
-    })
-
-    it('montre les cases colorées de la grille suivie, avec le nombre des suites quand on le demande', async () => {
-      const marks = Object.fromEntries([3, 4, 5, 6, 7].map((column) => [`1,${column}`, MARK_COLORS[0]]))
-      const colored = gridOf('g1', 'Talon', 2, { marks })
-      const { container } = setup({ all: [colored], activeId: 'g1', showRuns: true })
-      await pageShown()
-      expect(container.querySelectorAll('.grid-mark')).toHaveLength(5)
-      expect(container.querySelector('.grid-run')).toHaveTextContent('5')
-    })
-
-    it('ne montre plus la barre de colonne : elle est avec le conteneur de la grille', async () => {
-      setup({ all: [talon], activeId: 'g1', stitch: 3 })
-      await pageShown()
+      expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
       expect(screen.queryByRole('status', { name: 'Colonne en cours' })).not.toBeInTheDocument()
     })
 
-    it('n’affiche pas les grilles d’une autre page, et propose d’en ajouter une ici', async () => {
-      const { container } = setup({ all: [gridOf('g3', 'Ailleurs', 3)], activeId: 'g3' })
-      await pageShown()
-      expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
-      expect(addButton()).toBeInTheDocument()
+    it('pendant l’ajout, les autres grilles de la page sont en pointillés avec leur nom', async () => {
+      const { user, container } = setup({ all: [talon, pied] })
+      await user.click(addButton())
+      await screen.findByRole('button', { name: 'Utiliser cette grille' })
+      expect(container.querySelectorAll('.grid-overlay[data-mode="other"]')).toHaveLength(2)
+      expect(screen.getByText('Pied')).toHaveClass('grid-name')
     })
 
-    it('règle une grille enregistrée : elle est mise à jour, pas dupliquée', async () => {
-      const { user, onUpdate, onCreate, container } = setup({ all: [talon], activeId: 'g1' })
+    it('pendant le dessin, la page entière est là, grilles en pointillés, et le dessin n’est pas gêné', async () => {
+      const { user, container } = setup({ all: [talon] })
+      await pageShown()
+      await user.click(screen.getByRole('button', { name: 'Dessiner' }))
+      expect(screen.getByRole('button', { name: 'Terminer le dessin' })).toBeInTheDocument()
+      expect(container.querySelectorAll('.grid-overlay[data-mode="other"]')).toHaveLength(1)
+      await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
+      expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
+    })
+
+    it('ne montre pas les grilles d’une autre page', async () => {
+      const { user, container } = setup({ all: [gridOf('g3', 'Ailleurs', 3)] })
+      await user.click(addButton())
+      await screen.findByRole('button', { name: 'Utiliser cette grille' })
+      expect(container.querySelector('.grid-overlay[data-mode="other"]')).not.toBeInTheDocument()
+    })
+
+    it('règle une grille enregistrée sans rien chercher : elle est mise à jour, pas dupliquée', async () => {
+      const { user, onUpdate, onCreate, detect, container } = setup({ all: [talon] })
       await user.click(screen.getByRole('button', { name: 'Régler Talon' }))
       expect(container.querySelector('.grid-overlay[data-mode="manual"]')).toBeInTheDocument()
+      expect(detect).not.toHaveBeenCalled()
       await user.click(screen.getByRole('button', { name: 'Moins de colonnes' }))
       await user.click(screen.getByRole('button', { name: 'Utiliser cette grille' }))
       expect(onUpdate).toHaveBeenCalledWith('g1', { ...proposal, columns: 9 })
@@ -197,7 +199,7 @@ describe('<NotesPane /> — grilles repérées sur le PDF', () => {
     })
 
     it('peut retirer la grille qu’on règle, en deux appuis', async () => {
-      const { user, onRemove } = setup({ all: [talon], activeId: 'g1' })
+      const { user, onRemove } = setup({ all: [talon] })
       await user.click(screen.getByRole('button', { name: 'Régler Talon' }))
       await user.click(screen.getByRole('button', { name: 'Retirer la grille' }))
       expect(onRemove).not.toHaveBeenCalled()
@@ -205,18 +207,9 @@ describe('<NotesPane /> — grilles repérées sur le PDF', () => {
       expect(onRemove).toHaveBeenCalledWith('g1')
     })
 
-    it('ne propose pas de grille sur une capture de zone', async () => {
-      const { container } = setup({ all: [talon], activeId: 'g1', clips: [torsades], activeClipId: 'c1' })
+    it('ne montre rien de la pose sur une capture de zone', async () => {
+      const { container } = setup({ all: [talon], clips: [torsades], activeClipId: 'c1' })
       await pageShown()
-      expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
-      expect(addButton()).toBeDisabled()
-    })
-
-    it('se met de côté pendant le dessin', async () => {
-      const { user, container } = setup({ all: [talon], activeId: 'g1' })
-      await pageShown()
-      expect(container.querySelector('.grid-overlay')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
       expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
     })
   })

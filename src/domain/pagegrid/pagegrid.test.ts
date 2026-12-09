@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   cellAt,
+  columnAtX,
+  snapToLines,
   clampCount,
   clearMarks,
   columnBand,
@@ -83,6 +85,20 @@ describe('gridRow', () => {
     const later = createPageGrid({ ...base, startRow: 13 })
     expect(gridRow(later, 12)).toBe(8)
     expect(gridRow(later, 5)).toBe(1)
+  })
+})
+
+describe('columnAtX', () => {
+  it('donne la colonne sous une abscisse : la colonne 1 est à droite, la dernière à gauche', () => {
+    const { box: b } = grid
+    expect(columnAtX(grid, b.right - 0.001)).toBe(1)
+    expect(columnAtX(grid, b.left + 0.001)).toBe(10)
+  })
+
+  it('reste dans la grille quand le doigt sort du cadre', () => {
+    const { box: b } = grid
+    expect(columnAtX(grid, b.right + 0.3)).toBe(1)
+    expect(columnAtX(grid, b.left - 0.3)).toBe(10)
   })
 })
 
@@ -231,5 +247,20 @@ describe('nextGridName', () => {
     expect(nextGridName([named('Grille 1'), named('Grille 2')])).toBe('Grille 3')
     expect(nextGridName([named('Grille 1'), named('Grille 3')])).toBe('Grille 2')
     expect(nextGridName([named('Talon'), named('Pied')])).toBe('Grille 1')
+  })
+})
+
+describe('snapToLines', () => {
+  const lines = [0.2, 0.5, 0.8]
+  it('colle au filet le plus proche quand il est à portée', () => {
+    expect(snapToLines(0.52, lines, 0.05)).toBe(0.5)
+    expect(snapToLines(0.77, lines, 0.05)).toBe(0.8)
+  })
+  it('laisse la valeur libre quand aucun filet n’est à portée', () => {
+    expect(snapToLines(0.65, lines, 0.05)).toBe(0.65)
+    expect(snapToLines(0.3, [], 0.05)).toBe(0.3)
+  })
+  it('choisit le plus proche de deux filets à portée', () => {
+    expect(snapToLines(0.34, [0.3, 0.36], 0.1)).toBe(0.36)
   })
 })

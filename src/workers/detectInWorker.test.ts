@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { detectGrid, type GrayImage } from '../domain/pagegrid'
+import { detectPage, type GrayImage } from '../domain/pagegrid'
 import { detectInWorker } from './detectInWorker'
 
 const WIDTH = 120
@@ -24,7 +24,7 @@ class FakeWorker {
   }
   postMessage(message: unknown) {
     this.posted.push(message)
-    if (this.behaviour === 'answer') queueMicrotask(() => this.onmessage?.({ data: { box: { left: 0, top: 0, right: 1, bottom: 1 }, columns: 4, rows: 3 } } as MessageEvent))
+    if (this.behaviour === 'answer') queueMicrotask(() => this.onmessage?.({ data: { proposal: { box: { left: 0, top: 0, right: 1, bottom: 1 }, columns: 4, rows: 3 }, lines: { vertical: [], horizontal: [] } } } as MessageEvent))
     if (this.behaviour === 'fail') queueMicrotask(() => this.onerror?.({} as ErrorEvent))
   }
   terminate() {
@@ -44,7 +44,7 @@ describe('detectInWorker', () => {
   it('envoie l’image au worker, rend sa proposition et le libère', async () => {
     const image = gridImage()
     const result = await detectInWorker(image, factory('answer'))
-    expect(result).toMatchObject({ columns: 4, rows: 3 })
+    expect(result.proposal).toMatchObject({ columns: 4, rows: 3 })
     expect(FakeWorker.last?.posted).toEqual([image])
     expect(FakeWorker.last?.terminated).toBe(true)
   })
@@ -52,17 +52,17 @@ describe('detectInWorker', () => {
   it('ne ferme pas la porte à une réponse « rien trouvé »', async () => {
     const worker = () => {
       const created = new FakeWorker('silent')
-      created.postMessage = () => queueMicrotask(() => created.onmessage?.({ data: null } as MessageEvent))
+      created.postMessage = () => queueMicrotask(() => created.onmessage?.({ data: { proposal: null, lines: { vertical: [], horizontal: [] } } } as MessageEvent))
       return created as unknown as Worker
     }
-    expect(await detectInWorker(gridImage(), worker)).toBeNull()
+    expect((await detectInWorker(gridImage(), worker)).proposal).toBeNull()
   })
 
   it('retombe sur le fil principal quand le worker échoue : la détection n’est jamais perdue', async () => {
     const image = gridImage()
     const result = await detectInWorker(image, factory('fail'))
-    expect(result).toEqual(detectGrid(image))
-    expect(result).toMatchObject({ columns: 4, rows: 3 })
+    expect(result).toEqual(detectPage(image))
+    expect(result.proposal).toMatchObject({ columns: 4, rows: 3 })
     expect(FakeWorker.last?.terminated).toBe(true)
   })
 
@@ -71,12 +71,12 @@ describe('detectInWorker', () => {
     const result = await detectInWorker(image, () => {
       throw new Error('worker interdit')
     })
-    expect(result).toEqual(detectGrid(image))
+    expect(result).toEqual(detectPage(image))
   })
 
   it('retombe sur le fil principal sans worker du tout', async () => {
     const image = gridImage()
-    expect(await detectInWorker(image, null)).toEqual(detectGrid(image))
+    expect(await detectInWorker(image, null)).toEqual(detectPage(image))
   })
 
   it('retombe sur le fil principal quand le worker ne répond pas à temps', async () => {
@@ -84,7 +84,7 @@ describe('detectInWorker', () => {
     const image = gridImage()
     const pending = detectInWorker(image, factory('silent'))
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(await pending).toEqual(detectGrid(image))
+    expect(await pending).toEqual(detectPage(image))
     expect(FakeWorker.last?.terminated).toBe(true)
   })
 

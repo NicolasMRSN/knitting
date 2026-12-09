@@ -11,7 +11,7 @@ export interface GridTracking {
 
 interface GridBarProps {
   readonly setup: GridSetup | null
-  readonly api: Pick<GridSetupApi, 'cancel' | 'correct' | 'dismiss' | 'detectGrid' | 'setCounts' | 'save' | 'remove'>
+  readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'save' | 'remove'>
   readonly tracking: GridTracking | null
 }
 
@@ -59,7 +59,7 @@ function ManualBar({ proposal, notice, editingId, api }: { proposal: GridProposa
         <Stepper label="Rangs" noun="rangs" value={proposal.rows} onChange={(rows) => api.setCounts(proposal.columns, rows)} />
       </div>
       <button type="button" className="primary" onClick={api.detectGrid}>
-        <span aria-hidden="true">🔍 </span>Reconnaître la grille
+        <span aria-hidden="true">↻ </span>Chercher à nouveau
       </button>
       <div className="grid-buttons">
         <button type="button" onClick={api.cancel}>
@@ -100,8 +100,8 @@ export function ColumnBar({ tracking }: { tracking: GridTracking }) {
 }
 
 /**
- * Sous la page du PDF : selon l'étape de l'ajout d'une grille (réglage à la main avec « Reconnaître la grille »,
- * recherche, proposition à valider), ou la colonne marquée une fois la grille en place. Rien d'autre qu'un bouton : jamais un geste seul.
+ * Sous la page du PDF : selon l'étape de l'ajout d'une grille (recherche automatique, puis réglage : coins à ajuster au doigt,
+ * colonnes et rangs, « Chercher à nouveau »), ou la colonne marquée une fois la grille en place. Rien d'autre qu'un bouton : jamais un geste seul.
  */
 export function GridBar({ setup, api, tracking }: GridBarProps) {
   if (setup?.phase === 'detecting') {
@@ -111,27 +111,6 @@ export function GridBar({ setup, api, tracking }: GridBarProps) {
         <div className="grid-buttons">
           <button type="button" onClick={api.cancel}>
             Annuler
-          </button>
-        </div>
-      </div>
-    )
-  }
-  if (setup?.phase === 'proposal') {
-    const { columns, rows } = setup.proposal
-    return (
-      <div className="grid-bar">
-        <p>
-          <span className="tag">Proposition</span> <b>{`${columns} colonnes × ${rows} rangs`}</b>. Colonne 1 à droite, rang 1 en bas.
-        </p>
-        <div className="grid-buttons">
-          <button type="button" onClick={api.dismiss}>
-            Ignorer
-          </button>
-          <button type="button" onClick={api.correct}>
-            Ajuster
-          </button>
-          <button type="button" className="primary" onClick={api.save}>
-            Utiliser
           </button>
         </div>
       </div>

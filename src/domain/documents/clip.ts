@@ -4,7 +4,7 @@
  * pdf.js redessine nette à n'importe quel zoom. Le PDF d'origine n'est jamais modifié (ADR-0003).
  * Logique pure : pas de pdf.js, pas de DOM, pas d'horloge cachée.
  */
-import type { Frame, Size, View } from '../charts'
+import { clampView, type Frame, type Size, type View } from '../charts'
 import { pageFrame } from './document'
 
 /** Zone d'une page, en fractions de sa largeur et de sa hauteur (origine en haut à gauche). */
@@ -112,4 +112,24 @@ export function visibleRegion(frame: Frame, view: View, parent: Region): Region 
   const [x, w] = fitSpan(parent.x + (left / width) * parent.w, ((right - left) / width) * parent.w)
   const [y, h] = fitSpan(parent.y + (top / height) * parent.h, ((bottom - top) / height) * parent.h)
   return { x, y, w, h }
+}
+
+/** Fait glisser le bord de `start` vers l'intérieur du conteneur : de combien il manque pour que `value` soit à `margin` du bord. */
+function shiftInto(value: number, size: number, margin: number): number {
+  if (value < margin) return margin - value
+  if (value > size - margin) return size - margin - value
+  return 0
+}
+
+/**
+ * Déplace la vue, au minimum, pour que `target` (un point de la page, en fractions) reste visible à `margin`
+ * pixels des bords : le marqueur de colonne ne sort pas de l'écran quand on avance, même zoomé. Même vue si rien à faire.
+ */
+export function panToInclude(frame: Frame, view: View, region: Region, page: Size, target: { readonly x: number; readonly y: number }, margin: number): View {
+  const localX = (target.x - region.x) * page.width * view.scale + view.x
+  const localY = (target.y - region.y) * page.height * view.scale + view.y
+  const dx = shiftInto(localX, frame.viewport.width, margin)
+  const dy = shiftInto(localY, frame.viewport.height, margin)
+  if (dx === 0 && dy === 0) return view
+  return clampView(frame, { ...view, x: view.x + dx, y: view.y + dy })
 }

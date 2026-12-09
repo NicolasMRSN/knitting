@@ -16,17 +16,16 @@ test('repère une grille tracée sur la page du PDF et la propose, sans l’impo
   await page.getByRole('button', { name: 'Créer le projet' }).click()
 
   await expect(page.getByRole('img', { name: 'Page 1 sur 1 de diagramme' })).toBeVisible()
-  await page.getByRole('button', { name: 'Ajouter une grille à cette page' }).click()
+  // « ＋ Grille » (rangée du haut, seul endroit où l'on en ajoute) lance la recherche tout de suite.
+  await page.getByRole('button', { name: 'Ajouter une grille', exact: true }).click()
 
-  // « ＋ Grille » ne cherche rien : le cadre se règle à la main, la reconnaissance se demande.
-  await expect(page.getByRole('button', { name: 'Utiliser cette grille' })).toBeVisible()
-  await page.getByRole('button', { name: /Reconnaître la grille/ }).click()
-
-  // Une proposition, à valider ou corriger : on la voit, elle n'est pas appliquée en silence (ADR-0007).
-  await expect(page.getByText('8 colonnes × 6 rangs')).toBeVisible({ timeout: 20_000 })
+  // Une proposition, à ajuster aux coins ou à corriger : on la voit, elle n'est pas appliquée en silence (ADR-0007).
+  await expect(page.getByText(/Grille trouvée automatiquement/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue('8')
+  await expect(page.getByRole('spinbutton', { name: 'Rangs' })).toHaveValue('6')
   await expect(page.getByRole('region', { name: /Grille suivie/ })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Utiliser', exact: true }).click()
+  await page.getByRole('button', { name: 'Utiliser cette grille' }).click()
   await expect(page.getByRole('region', { name: 'Grille suivie : Grille 1' })).toBeVisible()
   await expect(page.getByRole('status', { name: 'Colonne en cours' })).toHaveText('Colonne 1 / 8')
   // Les notes restent sous le conteneur de la grille.
@@ -50,17 +49,17 @@ test('plusieurs grilles sur un PDF, des cases colorées une à une, un patron sa
   await expect(page.getByRole('heading', { name: 'Rang 2' })).toBeVisible()
 
   await expect(page.getByRole('img', { name: 'Page 1 sur 1 de diagramme' })).toBeVisible()
-  await page.getByRole('button', { name: 'Ajouter une grille à cette page' }).click()
-  await page.getByRole('button', { name: 'Utiliser cette grille' }).click()
   await page.getByRole('button', { name: 'Ajouter une grille', exact: true }).click()
-  await page.getByRole('button', { name: 'Utiliser cette grille' }).click()
+  await page.getByRole('button', { name: 'Utiliser cette grille' }).click({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'Ajouter une grille', exact: true }).click()
+  await page.getByRole('button', { name: 'Utiliser cette grille' }).click({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Grille 1 · suivie' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Grille 2' })).toBeVisible()
 
   // 🪄 : la palette, puis toucher une case la colore.
   await page.getByRole('button', { name: 'Marqueurs magiques' }).click()
   await expect(page.getByRole('group', { name: 'Couleurs' })).toBeVisible()
-  const view = page.getByRole('region', { name: 'Grille suivie : Grille 1' }).getByTestId('notes-surface')
+  const view = page.getByRole('region', { name: 'Grille à colorier : Grille 1' }).getByTestId('notes-surface')
   await view.click()
   await expect(page.locator('.grid-mark')).toHaveCount(1)
   await page.getByRole('button', { name: 'Terminer' }).click()

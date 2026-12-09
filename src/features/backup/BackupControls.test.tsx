@@ -40,6 +40,7 @@ async function setup(local: readonly Project[] = [mine], displayed?: Project) {
   const documentRepository = new MemoryDocumentRepository()
   const onImported = vi.fn()
   const onAttachmentsImported = vi.fn()
+  const onAddPdf = vi.fn()
   const user = userEvent.setup()
   render(
     <BackupControls
@@ -48,13 +49,14 @@ async function setup(local: readonly Project[] = [mine], displayed?: Project) {
       project={displayed ?? local[0] ?? mine}
       onImported={onImported}
       onAttachmentsImported={onAttachmentsImported}
+      onAddPdf={onAddPdf}
     />,
   )
-  return { repository, documentRepository, onImported, onAttachmentsImported, user }
+  return { repository, documentRepository, onImported, onAttachmentsImported, onAddPdf, user }
 }
 
 const upload = (user: ReturnType<typeof userEvent.setup>, text: string, name = 'sauvegarde.json') =>
-  user.upload(screen.getByLabelText('Fichier de sauvegarde'), new File([text], name, { type: 'application/json' }))
+  user.upload(screen.getByLabelText('Fichier à importer'), new File([text], name, { type: 'application/json' }))
 
 describe('<BackupControls />', () => {
   let createObjectURL: ReturnType<typeof vi.fn>
@@ -130,7 +132,7 @@ describe('<BackupControls />', () => {
     const { user } = await setup()
     const huge = new File(['x'], 'enorme.json', { type: 'application/json' })
     Object.defineProperty(huge, 'size', { value: 200_000_000 })
-    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), huge)
+    await user.upload(screen.getByLabelText('Fichier à importer'), huge)
     expect(await screen.findByRole('alert')).toHaveTextContent(/trop volumineux/)
   })
 
@@ -231,9 +233,32 @@ describe('<BackupControls />', () => {
 
   it('ouvre le sélecteur de fichier avec le bouton Importer', async () => {
     const { user } = await setup()
-    const input = screen.getByLabelText('Fichier de sauvegarde')
+    const input = screen.getByLabelText('Fichier à importer')
     const open = vi.spyOn(input, 'click').mockImplementation(() => undefined)
-    await user.click(screen.getByRole('button', { name: 'Importer une sauvegarde' }))
+    await user.click(screen.getByRole('button', { name: 'Importer un PDF ou une sauvegarde' }))
     expect(open).toHaveBeenCalledOnce()
+  })
+
+  it('accepte aussi un PDF : il part vers le patron, sans être pris pour une sauvegarde', async () => {
+    const { user, onAddPdf, onImported } = await setup()
+    const file = new File(['%PDF-1.7 patron'], 'patron.pdf', { type: 'application/pdf' })
+    await user.upload(screen.getByLabelText('Fichier à importer'), file)
+    expect(onAddPdf).toHaveBeenCalledWith(file)
+    expect(onImported).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reconnaît un PDF à son nom quand le navigateur ne donne pas son type', async () => {
+    const { onAddPdf } = await setup()
+    const user = userEvent.setup({ applyAccept: false })
+    const file = new File(['%PDF-1.7 patron'], 'patron.PDF', { type: '' })
+    await user.upload(screen.getByLabelText('Fichier à importer'), file)
+    expect(onAddPdf).toHaveBeenCalledWith(file)
+  })
+
+  it('dit ce qu’il sait importer', async () => {
+    await setup()
+    expect(screen.getByLabelText('Fichier à importer')).toHaveAttribute('accept', expect.stringContaining('.pdf'))
+    expect(screen.getByRole('button', { name: 'Importer un PDF ou une sauvegarde' })).toBeInTheDocument()
   })
 })

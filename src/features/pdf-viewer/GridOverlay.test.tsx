@@ -135,4 +135,110 @@ describe('<GridOverlay />', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Coin haut gauche du cadre' }), { pointerId: 1 })
     expect(onPointerDown).not.toHaveBeenCalled()
   })
+
+  describe('marqueur de colonne déplaçable (suivi)', () => {
+    const track = (onColumn = vi.fn(), column = 3) => ({ onColumn, ...renderInPage(<GridOverlay {...grid} mode="track" row={1} column={column} onColumn={onColumn} />) })
+
+    it('est une poignée glissable posée sur la colonne suivie, nommée et bornée pour les lecteurs d’écran', () => {
+      track()
+      const handle = screen.getByRole('slider', { name: 'Marqueur de colonne' })
+      expect(handle).toHaveAttribute('aria-valuemin', '1')
+      expect(handle).toHaveAttribute('aria-valuemax', '10')
+      expect(handle).toHaveAttribute('aria-valuenow', '3')
+      expect(handle).toHaveAttribute('aria-valuetext', 'Colonne 3 sur 10')
+    })
+
+    it('suit le doigt : glisser vers la gauche avance la colonne, jusqu’au bord de la grille', () => {
+      const { onColumn } = track()
+      const handle = screen.getByRole('slider', { name: 'Marqueur de colonne' })
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 660, clientY: 400 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 420, clientY: 400 })
+      // Cadre 0,1–0,9 sur 1000 px, 10 colonnes de 80 px, colonne 1 à droite : x = 420 → colonne 7.
+      expect(onColumn).toHaveBeenLastCalledWith(7)
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 5, clientY: 400 })
+      expect(onColumn).toHaveBeenLastCalledWith(10)
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 800, clientY: 400 })
+      expect(onColumn).toHaveBeenCalledTimes(2)
+    })
+
+    it('ne laisse pas le toucher de la poignée déplacer la page', () => {
+      const parentDown = vi.fn()
+      render(
+        <div className="notes-page" onPointerDown={parentDown}>
+          <GridOverlay {...grid} mode="track" row={1} column={3} onColumn={vi.fn()} />
+        </div>,
+      )
+      fireEvent.pointerDown(screen.getByRole('slider', { name: 'Marqueur de colonne' }), { pointerId: 1, clientX: 660, clientY: 400 })
+      expect(parentDown).not.toHaveBeenCalled()
+    })
+
+    it('avance et recule aussi au clavier, sans sortir de la grille', async () => {
+      const user = userEvent.setup()
+      const { onColumn } = track(vi.fn(), 3)
+      screen.getByRole('slider', { name: 'Marqueur de colonne' }).focus()
+      await user.keyboard('{ArrowLeft}')
+      expect(onColumn).toHaveBeenLastCalledWith(4)
+      await user.keyboard('{ArrowRight}')
+      expect(onColumn).toHaveBeenLastCalledWith(2)
+    })
+
+    it('n’existe pas sans demande (grille vue sans pouvoir la régler)', () => {
+      renderInPage(<GridOverlay {...grid} mode="track" row={1} column={3} />)
+      expect(screen.queryByRole('slider')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('coloriage (mode paint)', () => {
+    const marks = Object.fromEntries([3, 4, 5, 6, 7].map((column) => [`2,${column}`, MARK_COLORS[0]]))
+
+    it('montre les cases colorées, leurs nombres et les numéros, sans rang surligné ni trait de colonne', () => {
+      const { container } = renderInPage(<GridOverlay {...grid} mode="paint" marks={marks} showRuns numbered />)
+      expect(container.querySelectorAll('.grid-mark')).toHaveLength(5)
+      expect(container.querySelector('.grid-run')).toHaveTextContent('5')
+      expect(container.querySelectorAll('.grid-row-number').length).toBeGreaterThan(0)
+      expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
+      expect(container.querySelector('.grid-column')).not.toBeInTheDocument()
+      expect(container.querySelector('.grid-lines')).toBeInTheDocument()
+    })
+
+    it('cache les nombres quand on ne les demande pas', () => {
+      const { container } = renderInPage(<GridOverlay {...grid} mode="paint" marks={marks} />)
+      expect(container.querySelector('.grid-run')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('aimantation des coins', () => {
+    const lines = { vertical: [0.3, 0.7], horizontal: [0.25, 0.5] }
+    const drag = (container: HTMLElement, x: number, y: number) => {
+      const page = container.querySelector<HTMLElement>('.notes-page') as HTMLElement
+      page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}) })
+      const handle = screen.getByRole('button', { name: 'Coin haut gauche du cadre' })
+      fireEvent.pointerDown(handle, { pointerId: 1 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: x, clientY: y })
+    }
+
+    it('colle le coin au filet voisin quand on le lâche à moins de 24 px', () => {
+      const onCorner = vi.fn()
+      const { container } = renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={lines} />)
+      drag(container, 400 * 0.3 + 10, 300 * 0.25 - 8)
+      expect(onCorner).toHaveBeenLastCalledWith('topLeft', 0.3, 0.25)
+    })
+
+    it('laisse le coin libre quand aucun filet n’est à portée', () => {
+      const onCorner = vi.fn()
+      const { container } = renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={lines} />)
+      drag(container, 200, 112.5)
+      const [, x, y] = onCorner.mock.lastCall as [string, number, number]
+      expect(x).toBeCloseTo(0.5, 3)
+      expect(y).toBeCloseTo(0.375, 3)
+    })
+
+    it('ne colle pas les coups de flèche : ils servent à régler au pixel près', () => {
+      const onCorner = vi.fn()
+      renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={{ vertical: [0.102], horizontal: [0.2] }} />)
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Coin haut gauche du cadre' }), { key: 'ArrowRight' })
+      expect(onCorner).toHaveBeenLastCalledWith('topLeft', 0.1 + 0.005, 0.2)
+    })
+  })
 })

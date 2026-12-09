@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MARK_COLORS } from '../../domain/pagegrid'
@@ -6,14 +6,36 @@ import { GridPaintPanel } from './GridPaintPanel'
 
 const [orange, green] = MARK_COLORS
 
-function setup(props: { color?: string; marks?: Record<string, string>; showRuns?: boolean } = {}) {
-  const callbacks = { onColor: vi.fn(), onToggleRuns: vi.fn(), onClear: vi.fn(), onClose: vi.fn() }
+const talon = { id: 'g1', name: 'Talon' }
+const pied = { id: 'g2', name: 'Pied' }
+
+function setup(props: { color?: string; marks?: Record<string, string>; showRuns?: boolean; grids?: readonly { id: string; name: string }[]; gridId?: string } = {}) {
+  const callbacks = { onGrid: vi.fn(), onColor: vi.fn(), onToggleRuns: vi.fn(), onClear: vi.fn(), onClose: vi.fn() }
   const user = userEvent.setup()
-  render(<GridPaintPanel gridName="Talon" color={props.color ?? orange} marks={props.marks} showRuns={props.showRuns ?? true} {...callbacks} />)
+  render(<GridPaintPanel grids={props.grids ?? [talon]} gridId={props.gridId ?? 'g1'} color={props.color ?? orange} marks={props.marks} showRuns={props.showRuns ?? true} {...callbacks} />)
   return { user, ...callbacks }
 }
 
 describe('<GridPaintPanel />', () => {
+  it('propose toutes les grilles du patron : on colore celle qu’on choisit', async () => {
+    const { user, onGrid } = setup({ grids: [talon, pied] })
+    const group = screen.getByRole('group', { name: 'Grille à colorier' })
+    expect(within(group).getByRole('button', { name: 'Talon' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByRole('button', { name: 'Pied' })).toHaveAttribute('aria-pressed', 'false')
+    await user.click(within(group).getByRole('button', { name: 'Pied' }))
+    expect(onGrid).toHaveBeenCalledWith('g2')
+  })
+
+  it('n’a pas de choix à proposer quand il n’y a qu’une grille', () => {
+    setup()
+    expect(screen.queryByRole('group', { name: 'Grille à colorier' })).not.toBeInTheDocument()
+  })
+
+  it('le geste est expliqué pour la grille choisie', () => {
+    setup({ grids: [talon, pied], gridId: 'g2' })
+    expect(screen.getByRole('status')).toHaveTextContent('touchez une case de « Pied »')
+  })
+
   it('propose les couleurs de la palette, celle qui sert signalée', async () => {
     const { user, onColor } = setup()
     const group = screen.getByRole('group', { name: 'Couleurs' })

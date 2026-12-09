@@ -36,18 +36,18 @@ afterEach(() => vi.restoreAllMocks())
 describe('proposeGrid', () => {
   it('rend la page hors écran à une largeur fixe et en propose la grille', async () => {
     const handle = pageWith(gridPixels())
-    const found = await proposeGrid(handle, 1)
+    const found = (await proposeGrid(handle, 1)).proposal
     expect(found).toMatchObject({ columns: 5, rows: 4 })
     expect(found?.box.left).toBeCloseTo(50.5 / WIDTH, 3)
     expect(found?.box.bottom).toBeCloseTo(140.5 / HEIGHT, 3)
   })
 
   it('ne propose rien d’une page sans grille', async () => {
-    expect(await proposeGrid(pageWith(new Uint8ClampedArray(WIDTH * HEIGHT * 4).fill(255)), 1)).toBeNull()
+    expect((await proposeGrid(pageWith(new Uint8ClampedArray(WIDTH * HEIGHT * 4).fill(255)), 1)).proposal).toBeNull()
   })
 
   it('ne propose rien quand le navigateur n’offre pas de canvas', async () => {
-    expect(await proposeGrid(pageWith(null), 1)).toBeNull()
+    expect(await proposeGrid(pageWith(null), 1)).toEqual({ proposal: null, lines: { vertical: [], horizontal: [] } })
   })
 
   it('laisse remonter l’échec du rendu', async () => {
@@ -58,9 +58,11 @@ describe('proposeGrid', () => {
 
 describe('proposeGrid — détection injectée', () => {
   it('confie l’image en niveaux de gris à la détection qu’on lui donne', async () => {
-    const detect = vi.fn(async () => ({ box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }, columns: 3, rows: 2 }))
+    const proposal = { box: { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }, columns: 3, rows: 2 }
+    const detect = vi.fn(async () => ({ proposal, lines: { vertical: [0.1, 0.9], horizontal: [0.1, 0.9] } }))
     const found = await proposeGrid(pageWith(gridPixels()), 1, detect)
-    expect(found).toMatchObject({ columns: 3, rows: 2 })
+    expect(found.proposal).toMatchObject({ columns: 3, rows: 2 })
+    expect(found.lines.vertical).toEqual([0.1, 0.9])
     const image = (detect.mock.calls[0] as unknown as [{ width: number; height: number; gray: ArrayLike<number> }])[0]
     expect(image.width).toBe(WIDTH)
     expect(image.height).toBe(HEIGHT)

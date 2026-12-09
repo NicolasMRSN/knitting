@@ -1,4 +1,4 @@
-import { detectGrid, type GrayImage, type GridProposal } from '../domain/pagegrid'
+import { detectPage, type GrayImage, type PageDetection } from '../domain/pagegrid'
 
 /** Au-delà, on suppose le worker perdu et on calcule ici : la détection ne doit jamais rester en attente. */
 const WORKER_TIMEOUT_MS = 10_000
@@ -13,25 +13,25 @@ const defaultFactory = (): WorkerFactory | null =>
  * ce qui peut mal tourner (pas de worker, création refusée, erreur, silence) retombe sur le même calcul
  * sur le fil principal : le résultat est identique, seule la fluidité change.
  */
-export function detectInWorker(image: GrayImage, createWorker: WorkerFactory | null = defaultFactory()): Promise<GridProposal | null> {
-  if (!createWorker) return Promise.resolve(detectGrid(image))
+export function detectInWorker(image: GrayImage, createWorker: WorkerFactory | null = defaultFactory()): Promise<PageDetection> {
+  if (!createWorker) return Promise.resolve(detectPage(image))
   const message: GrayImage = image.gray instanceof Uint8Array ? image : { ...image, gray: Uint8Array.from(image.gray) }
   return new Promise((resolve) => {
     let worker: Worker
     try {
       worker = createWorker()
     } catch {
-      resolve(detectGrid(image))
+      resolve(detectPage(image))
       return
     }
-    const finish = (result: () => GridProposal | null) => {
+    const finish = (result: () => PageDetection) => {
       clearTimeout(timer)
       worker.terminate()
       resolve(result())
     }
-    const timer = setTimeout(() => finish(() => detectGrid(image)), WORKER_TIMEOUT_MS)
-    worker.onmessage = (event: MessageEvent<GridProposal | null>) => finish(() => event.data)
-    worker.onerror = () => finish(() => detectGrid(image))
+    const timer = setTimeout(() => finish(() => detectPage(image)), WORKER_TIMEOUT_MS)
+    worker.onmessage = (event: MessageEvent<PageDetection>) => finish(() => event.data)
+    worker.onerror = () => finish(() => detectPage(image))
     worker.postMessage(message)
   })
 }

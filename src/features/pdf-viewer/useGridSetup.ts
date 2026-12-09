@@ -1,25 +1,28 @@
 import { useRef, useState } from 'react'
-import { clampCount, DEFAULT_PROPOSAL, type GridProposal, type PageGrid } from '../../domain/pagegrid'
+import { clampCount, DEFAULT_PROPOSAL, type GridProposal, type PageGrid, type PageLines } from '../../domain/pagegrid'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { proposeGrid } from './proposeGrid'
 
 const NOTHING_FOUND = 'Aucune grille trouvée : placez le cadre à la main.'
+const FOUND = 'Grille trouvée automatiquement : ajustez les coins au doigt si besoin.'
 const ANALYSIS_FAILED = 'Impossible d’analyser la page : placez le cadre à la main.'
 
-/** Le réglage à la main : le cadre, les colonnes et les rangs. `editingId` : on règle une grille déjà enregistrée (sinon, une nouvelle). */
+const NO_LINES: PageLines = { vertical: [], horizontal: [] }
+
+/**
+ * Le réglage : le cadre (à ajuster aux coins), les colonnes et les rangs. `editingId` : on règle une grille déjà
+ * enregistrée (sinon, une nouvelle). `lines` : les filets trouvés sur la page, où les coins s'aimantent.
+ */
 export interface ManualSetup {
   readonly phase: 'manual'
   readonly proposal: GridProposal
   readonly notice: string | null
   readonly editingId: string | null
+  readonly lines: PageLines
 }
 
-/** Où en est l'ajout ou le réglage d'une grille : on règle à la main, on cherche, ou on propose ce qu'on a trouvé (à valider). */
-export type GridSetup =
-  | ManualSetup
-  | { readonly phase: 'detecting' }
-  /** `back` : le réglage d'avant la recherche, que « Ignorer » retrouve. */
-  | { readonly phase: 'proposal'; readonly proposal: GridProposal; readonly back: ManualSetup }
+/** Où en est l'ajout ou le réglage d'une grille : on règle (la recherche a déjà proposé un cadre), ou on cherche. */
+export type GridSetup = ManualSetup | { readonly phase: 'detecting' }
 
 /** Ce qu'il faut pour créer une grille : le cadre et les comptes, rattachés à une page de PDF. */
 export type NewGrid = GridProposal & { readonly documentId: string; readonly page: number }
@@ -39,17 +42,13 @@ interface Options {
 export interface GridSetupApi {
   /** `null` : rien en cours (et toujours `null` après un changement de PDF ou de page). */
   readonly setup: GridSetup | null
-  /** Une nouvelle grille sur la page regardée : le cadre au milieu, à régler (ou à faire reconnaître). */
+  /** Une nouvelle grille sur la page regardée : la recherche part tout de suite et propose un cadre à ajuster. */
   readonly start: () => void
   /** Règle une grille déjà enregistrée ; l'état suit la page de cette grille. */
   readonly edit: (grid: PageGrid) => void
   readonly cancel: () => void
-  /** Cherche le diagramme sur la page, à partir du réglage à la main. */
+  /** Cherche de nouveau le diagramme sur la page ; le cadre trouvé remplace le réglage. */
   readonly detectGrid: () => void
-  /** De la proposition au réglage à la main, avec la proposition. */
-  readonly correct: () => void
-  /** Ignore la proposition : retour au réglage d'avant. */
-  readonly dismiss: () => void
   readonly update: (proposal: GridProposal) => void
   readonly setCounts: (columns: number, rows: number) => void
   readonly save: () => void
@@ -75,20 +74,22 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
   // Chaque recherche a un numéro : l'abandonner (ou en lancer une autre) rend la réponse en retard sans effet.
   const run = useRef(0)
   const setup = state && documentId !== undefined && state.key === keyOf(documentId, page) ? state.setup : null
-  const show = (next: GridSetup | null) =>
-    setState(next && state && { ...state, setup: next })
+  // Mise à jour fonctionnelle : une réponse de la recherche arrive après coup et ne doit pas écraser un état plus récent.
+  const show = (next: GridSetup | null) => setState((previous) => (next && previous ? { ...previous, setup: next } : null))
 
   const begin = (target: { documentId: string; page: number }, first: ManualSetup) =>
     setState({ key: keyOf(target.documentId, target.page), ...target, setup: first })
 
   const start = () => {
     if (!handle || documentId === undefined) return
-    begin({ documentId, page }, { phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: null, editingId: null })
+    const first: ManualSetup = { phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: null, editingId: null, lines: NO_LINES }
+    begin({ documentId, page }, first)
+    search(first)
   }
 
   const edit = (grid: PageGrid) => {
     const { box, columns, rows } = grid
-    begin({ documentId: grid.documentId, page: grid.page }, { phase: 'manual', proposal: { box, columns, rows }, notice: null, editingId: grid.id })
+    begin({ documentId: grid.documentId, page: grid.page }, { phase: 'manual', proposal: { box, columns, rows }, notice: null, editingId: grid.id, lines: NO_LINES })
   }
 
   const cancel = () => {
@@ -96,15 +97,16 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     show(null)
   }
 
-  const detectGrid = () => {
-    if (!handle || setup?.phase !== 'manual') return
-    const back = setup
+  /** Cherche le diagramme : le cadre trouvé remplace celui de `back`, et les filets servent à aimanter les coins. */
+  const search = (back: ManualSetup) => {
+    if (!handle) return
     const mine = ++run.current
     show({ phase: 'detecting' })
     detect(handle, page).then(
       (found) => {
         if (mine !== run.current) return
-        show(found ? { phase: 'proposal', proposal: found, back } : { ...back, notice: NOTHING_FOUND })
+        const lines = found.lines
+        show(found.proposal ? { ...back, proposal: found.proposal, lines, notice: FOUND } : { ...back, lines, notice: NOTHING_FOUND })
       },
       () => {
         if (mine === run.current) show({ ...back, notice: ANALYSIS_FAILED })
@@ -112,12 +114,8 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     )
   }
 
-  const correct = () => {
-    if (setup?.phase === 'proposal') show({ ...setup.back, proposal: setup.proposal, notice: null })
-  }
-
-  const dismiss = () => {
-    if (setup?.phase === 'proposal') show(setup.back)
+  const detectGrid = () => {
+    if (setup?.phase === 'manual') search(setup)
   }
 
   const update = (proposal: GridProposal) => {
@@ -129,9 +127,8 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
   }
 
   const save = () => {
-    if (!state || (setup?.phase !== 'proposal' && setup?.phase !== 'manual')) return
-    const editingId = setup.phase === 'manual' ? setup.editingId : setup.back.editingId
-    if (editingId !== null) onUpdate(editingId, setup.proposal)
+    if (!state || setup?.phase !== 'manual') return
+    if (setup.editingId !== null) onUpdate(setup.editingId, setup.proposal)
     else onCreate({ documentId: state.documentId, page: state.page, ...setup.proposal })
     show(null)
   }
@@ -142,5 +139,5 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     show(null)
   }
 
-  return { setup, start, edit, cancel, detectGrid, correct, dismiss, update, setCounts, save, remove }
+  return { setup, start, edit, cancel, detectGrid, update, setCounts, save, remove }
 }

@@ -4,6 +4,7 @@ import {
   MIN_REGION_SPAN,
   createClip,
   nextClipName,
+  panToInclude,
   regionFrame,
   renameClip,
   visibleRegion,
@@ -162,5 +163,39 @@ describe('visibleRegion', () => {
   it('donne une zone que createClip accepte', () => {
     const region = visibleRegion(frame(PAGE), { scale: 1.3, x: -77, y: -123 }, FULL_PAGE)
     expect(() => createClip({ id: 'c', documentId: 'd', name: 'a', page: 1, region, existing: [], now: 1 })).not.toThrow()
+  })
+})
+
+describe('panToInclude', () => {
+  const viewport = { width: 300, height: 200 }
+  const full = regionFrame(PAGE, FULL_PAGE, viewport)
+  // Zoom ×2 calé en haut à gauche : on voit les 150 × 100 premiers points de la page.
+  const zoomed = { scale: 2, x: 0, y: 0 }
+
+  it('ne bouge pas quand le point est déjà visible', () => {
+    expect(panToInclude(full, zoomed, FULL_PAGE, PAGE, { x: 0.1, y: 0.1 }, 20)).toEqual(zoomed)
+  })
+
+  it('fait glisser la vue vers la droite et le bas quand le point en sort', () => {
+    // Point à (420, 400) sur la page : à l'écran (840, 800), loin hors du conteneur.
+    const view = panToInclude(full, zoomed, FULL_PAGE, PAGE, { x: 0.7, y: 0.5 }, 20)
+    expect(view.scale).toBe(2)
+    expect(0.7 * 600 * 2 + view.x).toBe(300 - 20)
+    expect(0.5 * 800 * 2 + view.y).toBe(200 - 20)
+  })
+
+  it('revient en arrière quand le point est du côté de l’origine', () => {
+    const view = panToInclude(full, { scale: 2, x: -600, y: -600 }, FULL_PAGE, PAGE, { x: 0.1, y: 0.1 }, 20)
+    expect(0.1 * 600 * 2 + view.x).toBe(20)
+    expect(0.1 * 800 * 2 + view.y).toBe(20)
+  })
+
+  it('tient compte de la zone affichée (capture) et ne sort jamais de l’image', () => {
+    const region = { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
+    const frame = regionFrame(PAGE, region, viewport)
+    const view = panToInclude(frame, { scale: 1, x: 0, y: 0 }, region, PAGE, { x: 0.99, y: 0.99 }, 20)
+    expect(view.x).toBeLessThanOrEqual(0)
+    expect(view.y).toBeLessThanOrEqual(0)
+    expect(view.x).toBeGreaterThanOrEqual(300 - 300)
   })
 })

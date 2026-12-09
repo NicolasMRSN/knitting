@@ -136,4 +136,69 @@ describe('<GridZone />', () => {
     setup()
     expect(screen.getByRole('region', { name: 'Grille suivie : Talon' })).toBeInTheDocument()
   })
+
+  describe('marqueur de colonne', () => {
+    it('se glisse au doigt : poignée sur le trait, qui envoie la colonne sous le doigt', async () => {
+      const { onStitch } = setup({ stitch: 3 })
+      await pageShown()
+      const handle = screen.getByRole('slider', { name: 'Marqueur de colonne' })
+      expect(handle).toHaveAttribute('aria-valuenow', '3')
+      const page = screen.getByTestId('notes-surface').querySelector<HTMLElement>('.notes-page') as HTMLElement
+      page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}) })
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 300, clientY: 100 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 40, clientY: 100 })
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      expect(onStitch).toHaveBeenCalled()
+      expect(onStitch.mock.lastCall?.[0]).toBeGreaterThan(3)
+    })
+
+    it('en coloriage, pas de poignée : toucher une case sert à la colorer', async () => {
+      setup({ onCell: vi.fn() })
+      await pageShown()
+      expect(screen.queryByRole('slider', { name: 'Marqueur de colonne' })).not.toBeInTheDocument()
+    })
+
+    it('reste à l’écran quand on avance zoomé : la vue suit le trait', async () => {
+      const view = setup({ stitch: 1 })
+      await pageShown()
+      const surface = screen.getByTestId('notes-surface')
+      for (let i = 0; i < 6; i++) {
+        fireEvent.wheel(surface, { ctrlKey: true, deltaY: -Math.log(1.25) / 0.002, clientX: 340, clientY: 260 })
+      }
+      const columnScreenX = () => {
+        const page = surface.querySelector<HTMLElement>('.notes-page') as HTMLElement
+        const [tx = 0] = page.style.transform.split(',').map((part) => Number.parseFloat(part.replace('translate(', '')))
+        const scale = Number.parseFloat(page.style.transform.split('scale(')[1] ?? '1')
+        const x1 = Number(surface.querySelector('.grid-column')?.getAttribute('x1'))
+        return tx + x1 * Number.parseFloat(page.style.width) * scale
+      }
+      expect(columnScreenX()).toBeGreaterThan(0)
+      view.rerender(<GridZone handle={view.handle} grid={grid} row={1} stitch={10} showRuns onStitch={view.onStitch} />)
+      await waitFor(() => {
+        expect(columnScreenX()).toBeGreaterThan(0)
+        expect(columnScreenX()).toBeLessThan(360)
+      })
+    })
+  })
+
+  describe('en coloriage', () => {
+    it('montre la grille à colorier, sans rang surligné ni barre de colonne : une autre grille que la suivie peut s’y colorier', async () => {
+      const { container } = setup({ onCell: vi.fn() })
+      await pageShown()
+      expect(container.querySelector('.grid-overlay[data-mode="paint"]')).toBeInTheDocument()
+      expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'Colonne en cours' })).not.toBeInTheDocument()
+    })
+
+    it('ne colore rien hors de la grille : le reste du PDF n’est pas touché', async () => {
+      const onCell = vi.fn()
+      setup({ onCell })
+      await pageShown()
+      const surface = screen.getByTestId('notes-surface')
+      // Coin haut gauche du conteneur : dans la marge autour de la grille, donc hors des cases.
+      fireEvent.pointerDown(surface, { pointerId: 1, clientX: 2, clientY: 2, button: 0 })
+      fireEvent.pointerUp(surface, { pointerId: 1, clientX: 2, clientY: 2 })
+      expect(onCell).not.toHaveBeenCalled()
+    })
+  })
 })

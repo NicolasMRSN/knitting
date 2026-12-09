@@ -8,7 +8,7 @@ import type { GridSetup, GridSetupApi } from './useGridSetup'
 const proposal = { box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 }, columns: 10, rows: 8 }
 
 function setup(state: GridSetup | null, tracking: { column: number; columns: number; onColumn: (column: number) => void } | null = null) {
-  const api = { cancel: vi.fn(), correct: vi.fn(), dismiss: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() } satisfies Partial<GridSetupApi>
+  const api = { cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() } satisfies Partial<GridSetupApi>
   const user = userEvent.setup()
   render(<GridBar setup={state} api={api} tracking={tracking} />)
   return { user, api }
@@ -16,7 +16,7 @@ function setup(state: GridSetup | null, tracking: { column: number; columns: num
 
 describe('<GridBar />', () => {
   it('ne montre rien quand il n’y a ni ajout ni grille à suivre', () => {
-    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), correct: vi.fn(), dismiss: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() }} tracking={null} />)
+    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() }} tracking={null} />)
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -27,23 +27,11 @@ describe('<GridBar />', () => {
     expect(api.cancel).toHaveBeenCalledOnce()
   })
 
-  const back = { phase: 'manual', proposal, notice: null, editingId: null } as const
+  const back = { phase: 'manual', proposal, notice: null, editingId: null, lines: { vertical: [], horizontal: [] } } as const
 
-  it('présente la proposition : ignorer, ajuster ou utiliser', async () => {
-    const { user, api } = setup({ phase: 'proposal', proposal, back })
-    expect(screen.getByText('Proposition')).toBeInTheDocument()
-    expect(screen.getByText('10 colonnes × 8 rangs')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Ignorer' }))
-    await user.click(screen.getByRole('button', { name: 'Ajuster' }))
-    await user.click(screen.getByRole('button', { name: 'Utiliser' }))
-    expect(api.dismiss).toHaveBeenCalledOnce()
-    expect(api.correct).toHaveBeenCalledOnce()
-    expect(api.save).toHaveBeenCalledOnce()
-  })
-
-  it('au réglage : un bouton pour reconnaître la grille, et on peut enregistrer sans', async () => {
+  it('au réglage : un bouton pour chercher de nouveau la grille, et on peut enregistrer sans', async () => {
     const { user, api } = setup(back)
-    await user.click(screen.getByRole('button', { name: /Reconnaître la grille/ }))
+    await user.click(screen.getByRole('button', { name: /Chercher à nouveau/ }))
     expect(api.detectGrid).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: 'Utiliser cette grille' }))
     expect(api.save).toHaveBeenCalledOnce()
@@ -96,13 +84,13 @@ describe('<GridBar />', () => {
   })
 
   it('dit pourquoi on règle à la main, et ne propose de retirer que la grille déjà enregistrée', () => {
-    setup({ phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: 'Aucune grille trouvée : placez le cadre à la main.', editingId: null })
+    setup({ phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: 'Aucune grille trouvée : placez le cadre à la main.', editingId: null, lines: { vertical: [], horizontal: [] } })
     expect(screen.getByText(/Aucune grille trouvée/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retirer la grille' })).not.toBeInTheDocument()
   })
 
   it('retire la grille enregistrée en deux appuis', async () => {
-    const { user, api } = setup({ phase: 'manual', proposal, notice: null, editingId: 'g1' })
+    const { user, api } = setup({ phase: 'manual', proposal, notice: null, editingId: 'g1', lines: { vertical: [], horizontal: [] } })
     await user.click(screen.getByRole('button', { name: 'Retirer la grille' }))
     expect(api.remove).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer la grille' }))

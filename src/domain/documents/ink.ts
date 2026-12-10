@@ -27,6 +27,8 @@ export interface Stroke {
   readonly points: readonly InkPoint[]
   /** Absente sur un trait d'avant les zones : il appartient aux notes. */
   readonly zone?: InkZone
+  /** La grille du PDF sur laquelle il a été tracé (zone `'zone'`) : chaque grille garde ses traits. Absent : trait d'avant les grilles, ou tracé dans les notes. */
+  readonly gridId?: string
   readonly createdAt: number
 }
 
@@ -85,6 +87,7 @@ export function createStroke(params: {
   color: string
   points: readonly InkPoint[]
   zone?: InkZone
+  gridId?: string
   now: number
 }): Stroke {
   if (params.id === '' || params.documentId === '') {
@@ -110,6 +113,7 @@ export function createStroke(params: {
     color: params.color,
     points: capped(thin(inPage(first), rest.map(inPage))),
     zone: params.zone ?? 'notes',
+    ...(params.gridId ? { gridId: params.gridId } : {}),
     createdAt: params.now,
   }
 }

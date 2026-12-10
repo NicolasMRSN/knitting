@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
 import { createPageGrid, MARK_COLORS, nextGridName, type PageGrid } from '../../domain/pagegrid'
@@ -49,6 +49,7 @@ const MODE_LABEL: Record<RowMarkerMode, string> = { band: 'Bande', inverted: 'In
 const MODE_ICON: Record<RowMarkerMode, string> = { band: '◐', inverted: '◑', off: '○' }
 
 const NO_MARKERS: readonly MagicMarker[] = []
+const NO_GRIDS: readonly PageGrid[] = []
 const NO_OVERRIDES: Overrides = {}
 
 type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'project' } | null
@@ -134,7 +135,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
 
   // Patron écrit : la grille du diagramme repérée sur le PDF ; le suivi y surligne le rang et la colonne.
   const hasChart = project ? showsChart(project) : true
-  const grids = project?.pageGrids ?? []
+  const pageGrids = project?.pageGrids
+  const grids = pageGrids ?? NO_GRIDS
   const followed = project ? activeGrid(project) : undefined
   const settingUp = gridSetup.setup !== null
   const paintOpen = magicOpen && !hasChart && followed !== undefined
@@ -142,7 +144,19 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // La fenêtre de la grille garde le PDF de sa grille, quel que soit celui des notes : importer ou choisir un autre PDF ne l'efface pas.
   const zoneDocumentId = !hasChart && shownGrid && !settingUp ? shownGrid.documentId : undefined
   // Chaque fenêtre a ses gribouillis : ceux de la grille (en haut) et ceux de l'aperçu (en bas) ne se mélangent pas.
-  const zoneInk = useStrokes({ documentId: zoneDocumentId, zone: 'zone', repository: documentRepository, revision: attachmentsRevision })
+  // ... et chaque grille les siens : un trait d'avant les grilles (sans grille) va à la première grille de sa page.
+  const shownGridId = shownGrid?.id
+  const firstGridOnPage = useCallback(
+    (page: number) => grids.find((candidate) => candidate.documentId === zoneDocumentId && candidate.page === page)?.id === shownGridId,
+    [grids, zoneDocumentId, shownGridId],
+  )
+  const zoneInk = useStrokes({
+    documentId: zoneDocumentId,
+    zone: 'zone',
+    ...(shownGridId ? { gridId: shownGridId, firstGridOnPage } : {}),
+    repository: documentRepository,
+    revision: attachmentsRevision,
+  })
   const sameAsNotes = zoneDocumentId !== undefined && zoneDocumentId === selectedPdfId
   const zonePdf = useDocumentHandle({
     documentId: sameAsNotes ? undefined : zoneDocumentId,

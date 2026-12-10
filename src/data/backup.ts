@@ -184,6 +184,7 @@ const strokeSchema = z.object({
   color: z.enum(INK_COLORS),
   points: z.array(z.object({ x: z.number(), y: z.number() })).min(1).max(MAX_STROKE_POINTS),
   zone: z.enum(['zone', 'notes']).exactOptional(),
+  gridId: z.string().min(1).exactOptional(),
   createdAt: z.number(),
 })
 

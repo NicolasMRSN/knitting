@@ -240,6 +240,59 @@ describe('useStrokes — une zone chacune', () => {
     expect((await repository.listStrokes('d1')).map((s) => s.zone)).toEqual(['zone'])
   })
 
+  describe('une grille chacune', () => {
+    const onGrid = (id: string, gridId: string | undefined, createdAt: number, page = 1): Stroke => ({
+      ...stored(id, 'd1', createdAt, page),
+      zone: 'zone',
+      ...(gridId ? { gridId } : {}),
+    })
+    const firstOfPage = (grid: string) => (page: number) => (page === 1 ? grid === 'g1' : false)
+
+    it('une grille ne voit que ses traits, pas ceux d’une autre grille du même PDF', async () => {
+      const repository = new MemoryDocumentRepository()
+      await repository.saveStroke(onGrid('un', 'g1', 1))
+      await repository.saveStroke(onGrid('deux', 'g2', 2))
+      const first = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g1', repository }))
+      const second = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g2', repository }))
+      await waitFor(() => expect(first.result.current.strokes.map((s) => s.id)).toEqual(['un']))
+      await waitFor(() => expect(second.result.current.strokes.map((s) => s.id)).toEqual(['deux']))
+    })
+
+    it('un trait tracé sur une grille porte cette grille, et rien d’autre n’en porte', async () => {
+      const repository = new MemoryDocumentRepository()
+      const grid = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g2', repository }))
+      const notes = renderHook(() => useStrokes({ documentId: 'd1', repository }))
+      await act(async () => {
+        await grid.result.current.add(draw())
+        await notes.result.current.add(draw())
+      })
+      const saved = await repository.listStrokes('d1')
+      expect(saved.map((s) => s.gridId)).toEqual(['g2', undefined])
+    })
+
+    it('un trait d’avant les grilles va à la première grille de sa page, pas à toutes', async () => {
+      const repository = new MemoryDocumentRepository()
+      await repository.saveStroke(onGrid('ancien', undefined, 1))
+      await repository.saveStroke(onGrid('ailleurs', undefined, 2, 5))
+      const first = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g1', firstGridOnPage: firstOfPage('g1'), repository }))
+      const second = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g2', firstGridOnPage: firstOfPage('g2'), repository }))
+      await waitFor(() => expect(first.result.current.strokes.map((s) => s.id)).toEqual(['ancien']))
+      await waitFor(() => expect(second.result.current.strokes).toEqual([]))
+    })
+
+    it('« tout effacer » et « annuler » ne touchent que les traits de cette grille', async () => {
+      const repository = new MemoryDocumentRepository()
+      await repository.saveStroke(onGrid('un', 'g1', 1))
+      await repository.saveStroke(onGrid('deux', 'g2', 2))
+      const first = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', gridId: 'g1', repository }))
+      await waitFor(() => expect(first.result.current.strokes).toHaveLength(1))
+      await act(() => first.result.current.undo(1))
+      expect((await repository.listStrokes('d1')).map((s) => s.id)).toEqual(['deux'])
+      await act(() => first.result.current.clearPage(1))
+      expect((await repository.listStrokes('d1')).map((s) => s.id)).toEqual(['deux'])
+    })
+  })
+
   it('« tout effacer » et « annuler » ne touchent que les traits de la zone', async () => {
     const repository = new MemoryDocumentRepository()
     await repository.saveStroke(inZone('haut', 'zone', 1))

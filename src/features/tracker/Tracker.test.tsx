@@ -107,7 +107,7 @@ describe('<Tracker />', () => {
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
       expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
       expect(await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })).toBeInTheDocument()
-      expect(screen.queryByRole('group', { name: 'PDF du patron' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('tablist', { name: 'PDF du patron' })).not.toBeInTheDocument()
     })
 
     it('change de page au bandeau et garde la page de chaque PDF', async () => {
@@ -117,7 +117,7 @@ describe('<Tracker />', () => {
       expect(await screen.findByRole('img', { name: 'Page 3 sur 4 de semaine1' })).toBeInTheDocument()
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
       expect(await screen.findByRole('img', { name: 'Page 1 sur 2 de semaine2' })).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'semaine1' }))
+      await user.click(screen.getByRole('tab', { name: 'semaine1' }))
       expect(await screen.findByRole('img', { name: 'Page 3 sur 4 de semaine1' })).toBeInTheDocument()
     })
 
@@ -153,21 +153,22 @@ describe('<Tracker />', () => {
       const user = userEvent.setup()
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
       await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })
-      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
       const name = screen.getByRole('textbox', { name: 'Nom' })
       await user.clear(name)
       await user.type(name, 'Torsades')
       await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
       expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
-      const notes = screen.getByRole('group', { name: 'Notes' })
-      expect(within(notes).getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
+      const notes = screen.getByRole('tablist', { name: 'Notes' })
+      expect(within(notes).getByRole('tab', { name: 'Torsades' })).toHaveAttribute('aria-selected', 'true')
       await waitFor(async () => expect((await repository.list())[0]?.reading?.clipId).toBeDefined())
       first.unmount()
 
       // La capture regardée est retrouvée telle quelle : on reprend où l'on en était.
       renderTracker(repository, documents)
       expect(await screen.findByRole('img', { name: 'Note : Torsades' }, { timeout: SLOW_RENDER })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('tab', { name: 'Torsades' })).toHaveAttribute('aria-selected', 'true')
     })
 
     it('retrouve la page regardée à la réouverture', async () => {
@@ -196,7 +197,7 @@ describe('<Tracker />', () => {
       await screen.findByRole('img', { name: /de semaine1/ })
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
       await screen.findByRole('img', { name: /de semaine2/ })
-      await user.click(screen.getByRole('button', { name: 'semaine1' }))
+      await user.click(screen.getByRole('tab', { name: 'semaine1' }))
       await screen.findByRole('img', { name: /de semaine1/ })
       await waitFor(async () => expect((await repository.list())[0]?.reading).toMatchObject({ page: 1 }))
       first.unmount()
@@ -221,7 +222,8 @@ describe('<Tracker />', () => {
       const { user } = await setup()
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
       await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })
-      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
       await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
       await screen.findByRole('img', { name: 'Note : Note 1' })
       await user.click(screen.getByRole('button', { name: 'Page 2' }))
@@ -232,22 +234,25 @@ describe('<Tracker />', () => {
       const { user } = await setup()
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine1.pdf', 2))
       await screen.findByRole('img', { name: /de semaine1/ })
-      await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
       await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
       await screen.findByRole('img', { name: 'Note : Note 1' })
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('semaine2.pdf', 2))
       await screen.findByRole('img', { name: /de semaine2/ })
-      expect(screen.queryByRole('button', { name: 'Note 1' })).not.toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'semaine1' }))
-      expect(await screen.findByRole('button', { name: 'Note 1' })).toBeInTheDocument()
+      expect(screen.queryByRole('tab', { name: 'Note 1' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: 'semaine1' }))
+      expect(await screen.findByRole('tab', { name: 'Note 1' })).toBeInTheDocument()
     })
 
     it('réduit les notes pour laisser la place à la grille', async () => {
       const { user } = await setup()
       await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 2))
       await screen.findByRole('img', { name: /de chale/ })
-      await user.click(screen.getByRole('button', { name: 'Changer la taille des notes' })) // grand
-      await user.click(screen.getByRole('button', { name: 'Changer la taille des notes' })) // réduit
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Taille de l’aperçu/ })) // grand
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Taille de l’aperçu/ })) // réduit
       expect(screen.queryByRole('img', { name: /de chale/ })).not.toBeInTheDocument()
     })
   })
@@ -563,7 +568,8 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       await user.click(within(zone).getByRole('button', { name: 'Dessiner sur la grille' }))
       scribble(within(zone).getByTestId('notes-surface'))
       await user.click(within(zone).getByRole('button', { name: 'Terminer le dessin' }))
-      await user.click(within(notes).getByRole('button', { name: 'Dessiner sur la page' }))
+      await user.click(within(notes).getByRole('button', { name: 'Options des notes' }))
+      await user.click(within(notes).getByRole('menuitem', { name: /Dessiner sur la page/ }))
       scribble(within(notes).getByTestId('notes-surface'))
       await user.click(within(notes).getByRole('button', { name: 'Terminer le dessin' }))
 
@@ -574,6 +580,43 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       })
       expect(within(zone).getByTestId('notes-surface').querySelectorAll('.notes-ink path')).toHaveLength(1)
       expect(within(notes).getByTestId('notes-surface').querySelectorAll('.notes-ink path')).toHaveLength(1)
+    })
+
+    it('chaque grille garde ses gribouillis : un trait fait sur l’une ne se retrouve pas sur l’autre', async () => {
+      const documents = new MemoryDocumentRepository()
+      const { user } = await openWithPdf(1, documents)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await addGrid(user, 'Ajouter une grille')
+      const inkPaths = () => screen.getByRole('region', { name: /Grille suivie/ }).querySelectorAll('.notes-ink path').length
+
+      // Sur la grille 1 : un trait.
+      const first = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await waitFor(() => expect(within(first).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+      await user.click(within(first).getByRole('button', { name: 'Dessiner sur la grille' }))
+      const surface = within(first).getByTestId('notes-surface')
+      fireEvent.pointerDown(surface, { pointerId: 1, clientX: 150, clientY: 200, button: 0 })
+      fireEvent.pointerMove(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+      fireEvent.pointerUp(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+      await user.click(within(first).getByRole('button', { name: 'Terminer le dessin' }))
+      await waitFor(() => expect(inkPaths()).toBe(1))
+
+      // La grille 2 est vierge ; le trait est enregistré avec la grille 1.
+      await user.click(await screen.findByRole('button', { name: 'Grille 2' }))
+      const second = await screen.findByRole('region', { name: 'Grille suivie : Grille 2' })
+      await waitFor(() => expect(within(second).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+      expect(inkPaths()).toBe(0)
+      await waitFor(async () => {
+        const [doc] = await documents.listByProject('ecrit')
+        const strokes = await documents.listStrokes(doc?.id ?? '')
+        expect(strokes).toHaveLength(1)
+        expect(strokes[0]?.gridId).toBeTruthy()
+      })
+
+      // Revenue sur la grille 1, son trait est toujours là.
+      await user.click(await screen.findByRole('button', { name: 'Grille 1' }))
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await waitFor(() => expect(inkPaths()).toBe(1))
     })
 
     it('ne propose pas de grille avant d’avoir un PDF', async () => {

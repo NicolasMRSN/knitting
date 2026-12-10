@@ -28,7 +28,12 @@ const ARROWS: Record<string, readonly [number, number]> = {
   ArrowDown: [0, 1],
 }
 
-const CORNER_LABEL: Record<Corner, string> = { topLeft: 'Coin haut gauche du cadre', bottomRight: 'Coin bas droit du cadre' }
+const CORNER_LABEL: Record<Corner, string> = {
+  topLeft: 'Coin haut gauche du cadre',
+  topRight: 'Coin haut droit du cadre',
+  bottomLeft: 'Coin bas gauche du cadre',
+  bottomRight: 'Coin bas droit du cadre',
+}
 
 interface GridOverlayProps extends GridProposal {
   /** `proposal` : à valider ; `manual` : à régler (poignées) ; `track` : rang surligné et colonne marquée ; `paint` : cases à colorier, sans rang ni colonne ; `other` : une grille qu'on ne suit pas, en pointillés. */
@@ -55,6 +60,8 @@ interface GridOverlayProps extends GridProposal {
   /** Cases (« rang,colonne ») proposées par la reconnaissance des cases semblables : surlignées en attendant d'être validées. */
   readonly proposal?: readonly string[]
 }
+
+const pct = (fraction: number): string => `${fraction * 100}%`
 
 /** Au plus ~20 numéros par côté : au-delà, un sur deux, trois… (le 1 reste toujours). */
 const MAX_LABELS = 20
@@ -324,12 +331,7 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
             {proposal && <ProposalCells grid={grid} cells={proposal} />}
           </>
         ) : null}
-        {mode === 'track' ? (
-          <>
-            <rect className="grid-band" x={box.left} y={band.top} width={box.right - box.left} height={band.bottom - band.top} />
-            <line className="grid-column" x1={columnX} x2={columnX} y1={box.top} y2={box.bottom} />
-          </>
-        ) : (
+        {mode === 'track' ? null : (
           <>
             <g className="grid-lines">
               <path d={linesPath(grid)} />
@@ -339,6 +341,13 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
           </>
         )}
       </svg>
+      {mode === 'track' && (
+        <>
+          {/* Le rang et la colonne suivis sont des éléments de la page (pas des tracés du calque SVG) : ils se mélangent à l'image par multiplication, les filets du PDF dessous restent aussi noirs. */}
+          <div className="grid-band" style={{ left: pct(box.left), top: pct(band.top), width: pct(box.right - box.left), height: pct(band.bottom - band.top) }} />
+          <div className="grid-column" style={{ left: pct(columnX), top: pct(box.top), height: pct(box.bottom - box.top) }} />
+        </>
+      )}
       {mode === 'track' && onColumn && <ColumnHandle grid={grid} column={column} onColumn={onColumn} />}
       {(mode === 'track' || mode === 'paint') && showRuns && marks && <RunNumbers grid={grid} marks={marks} />}
       {(mode === 'track' || mode === 'paint') && numbered && <AxisNumbers grid={grid} />}
@@ -350,6 +359,8 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
       {mode === 'manual' && onCorner && (
         <>
           <Handle corner="topLeft" x={box.left} y={box.top} onCorner={onCorner} lines={lines} />
+          <Handle corner="topRight" x={box.right} y={box.top} onCorner={onCorner} lines={lines} />
+          <Handle corner="bottomLeft" x={box.left} y={box.bottom} onCorner={onCorner} lines={lines} />
           <Handle corner="bottomRight" x={box.right} y={box.bottom} onCorner={onCorner} lines={lines} />
           {onLine && line > 0 && <LineHandle grid={grid} axis={lineAxis} line={line} onLine={onLine} lines={lines} />}
         </>

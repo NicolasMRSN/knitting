@@ -13,6 +13,8 @@ import { ClipSheet } from './ClipSheet'
 import { GridBar } from './GridBar'
 import { GridOverlay } from './GridOverlay'
 import { DEFAULT_INK, InkBar, type InkSettings } from './InkBar'
+import { NotesMenu } from './NotesMenu'
+import { NotesTabList } from './NotesTabs'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { PageView, type PageViewHandle } from './PageView'
 import type { PatternClips } from './useClips'
@@ -21,6 +23,16 @@ import type { PatternInk } from './useStrokes'
 import type { PdfStatus } from './usePatternPdf'
 
 const NOTHING_TO_CAPTURE = "Rien à capturer pour l'instant : la page n'est pas encore affichée."
+/** Identifiant de l'onglet de la page, qui n'est pas une note (aucune capture n'a cet identifiant). */
+const PAGE_TAB_ID = '__page__'
+/** Durée d'affichage du message qui confirme un PDF ajouté. */
+const ADDED_NOTICE_MS = 6000
+
+/** Les PDF connus au dernier rendu, pour reconnaître l'arrivée d'un nouveau (l'ancien reste, le nouveau s'ouvre). */
+interface KnownDocuments {
+  readonly ids: readonly string[]
+  readonly selectedId: string | undefined
+}
 
 /**
  * Les grilles de diagrammes du patron écrit, côté pose : l'ajout et le réglage (`setup`, qui vivent plus haut, dans le
@@ -83,7 +95,8 @@ export function NotesPane({
 }: NotesPaneProps) {
   const viewRef = useRef<PageViewHandle>(null)
   const headRef = useRef<HTMLDivElement>(null)
-  const drawButtonRef = useRef<HTMLButtonElement>(null)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const gridApi = grids?.setup
   const paneRef = useRef<HTMLElement>(null)
   const wasDrawing = useRef(false)
@@ -91,15 +104,40 @@ export function NotesPane({
   const [captureError, setCaptureError] = useState<string | null>(null)
   const [drawing, setDrawing] = useState(false)
   const [inkSettings, setInkSettings] = useState<InkSettings>(DEFAULT_INK)
+  const [known, setKnown] = useState<KnownDocuments>({ ids: documents.map((document) => document.id), selectedId: selected?.id })
+  const [addedNotice, setAddedNotice] = useState<string | null>(null)
   const activeClip = clips.clips.find((clip) => clip.id === activeClipId)
-  const chipsRef = useRef<HTMLDivElement>(null)
   const activeChipKey = activeClip?.id ?? ''
-  // Garde la pastille active visible quand elle CHANGE (ou qu'une capture apparaît) : pas à chaque rendu,
-  // sinon la barre reviendrait en arrière pendant qu'on la fait défiler.
+
+  // Un PDF de plus : on le dit, pour que l'ancien (toujours là, avec ses notes) ne passe pas pour effacé.
+  const documentIds = documents.map((document) => document.id)
+  if (documentIds.join('|') !== known.ids.join('|') || selected?.id !== known.selectedId) {
+    setKnown({ ids: documentIds, selectedId: selected?.id })
+    const added = documents.filter((document) => !known.ids.includes(document.id))
+    const [newDocument] = added
+    const previous = documents.find((document) => document.id === known.selectedId) ?? documents.find((document) => document.id !== newDocument?.id)
+    const onlyAdded = added.length === 1 && known.ids.length > 0 && known.ids.every((id) => documentIds.includes(id))
+    if (onlyAdded && newDocument && previous) {
+      setAddedNotice(`« ${newDocument.name} » ajouté. « ${previous.name} » et ses notes sont toujours là.`)
+    }
+  }
   useEffect(() => {
-    const active = chipsRef.current?.querySelector<HTMLElement>('.notes-chips-group[aria-label="Notes"] [aria-pressed="true"]')
+    if (addedNotice === null) return
+    const timer = setTimeout(() => setAddedNotice(null), ADDED_NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [addedNotice])
+
+  // Garde l'onglet ouvert visible quand il CHANGE (ou qu'une capture apparaît) : pas à chaque rendu,
+  // sinon la rangée reviendrait en arrière pendant qu'on la fait défiler.
+  useEffect(() => {
+    const active = headRef.current?.querySelector<HTMLElement>('[role="tablist"][aria-label="Notes"] [aria-selected="true"]')
     active?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
   }, [activeChipKey, clips.clips.length])
+  const selectedPdfId = selected?.id
+  useEffect(() => {
+    const active = headRef.current?.querySelector<HTMLElement>('[role="tablist"][aria-label="PDF du patron"] [aria-selected="true"]')
+    active?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [selectedPdfId])
   const shownPage = handle ? clampPage(page, handle.pageCount) : page
   // Page sur laquelle on dessine : celle de la capture regardée, sinon la page affichée.
   const inkPage = activeClip ? clampPage(activeClip.page, handle?.pageCount ?? activeClip.page) : shownPage
@@ -166,7 +204,7 @@ export function NotesPane({
     if (drawing) {
       headRef.current?.querySelector<HTMLElement>('.ink-bar [aria-pressed="true"]')?.focus()
     } else if (wasDrawing.current) {
-      drawButtonRef.current?.focus()
+      menuButtonRef.current?.focus()
     }
     wasDrawing.current = drawing
   }, [drawing])
@@ -178,11 +216,17 @@ export function NotesPane({
     }
   }, [gridPhase])
 
-  const chooseClip = (id: string) => {
-    if (id === activeClip?.id) return setSheet({ kind: 'edit', id })
+  const chooseTab = (id: string) => {
+    if (id === PAGE_TAB_ID) return activeClip ? onSelectClip(null) : undefined
     if (size === 'min') onSize('small')
     onSelectClip(id)
   }
+
+  const noteTabs = [
+    { id: PAGE_TAB_ID, icon: '📄', label: `Page ${shownPage}`, selected: !activeClip },
+    ...clips.clips.map((clip) => ({ id: clip.id, icon: '✂', label: clip.name, selected: clip.id === activeClip?.id })),
+  ]
+  const pdfTabs = documents.map((document) => ({ id: document.id, icon: '📘', label: document.name, selected: document.id === selected?.id }))
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -197,6 +241,7 @@ export function NotesPane({
       className="notes"
       data-size={size}
       data-fill={fill}
+      data-pdf-row={documents.length > 1}
       aria-label="Notes et page du PDF"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -220,82 +265,56 @@ export function NotesPane({
             onDone={() => setDrawing(false)}
           />
         ) : (
-          <div className="notes-chips" ref={chipsRef}>
+          <div className="notes-tabs">
             {documents.length > 1 && (
-              <div className="notes-chips-group" role="group" aria-label="PDF du patron">
-                {documents.map((document) => (
-                  <button
-                    key={document.id}
-                    type="button"
-                    className="chip"
-                    aria-pressed={document.id === selected?.id}
-                    onClick={() => onSelect(document.id)}
-                  >
-                    {document.name}
-                  </button>
-                ))}
+              <div className="notes-tabrow">
+                <span className="notes-rowlabel" aria-hidden="true">
+                  PDF
+                </span>
+                <NotesTabList label="PDF du patron" accent="pdf" tabs={pdfTabs} onSelect={onSelect} />
               </div>
             )}
-            {selected && (
-              <div className="notes-chips-group" role="group" aria-label="Notes">
-                <button type="button" className="chip" aria-pressed={!activeClip} onClick={() => activeClip && onSelectClip(null)}>
-                  📄 Page {shownPage}
-                </button>
-                {clips.clips.map((clip) => (
-                  <button
-                    key={clip.id}
-                    type="button"
-                    className="chip"
-                    aria-pressed={clip.id === activeClip?.id}
-                    onClick={() => chooseClip(clip.id)}
-                  >
-                    {clip.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {!drawing && (
-          <>
-            <label className="notes-btn">
-              <span aria-hidden="true">＋ PDF</span>
+            <div className="notes-tabrow">
+              {selected ? (
+                <>
+                  <span className="notes-rowlabel" aria-hidden="true">
+                    Notes
+                  </span>
+                  <NotesTabList label="Notes" accent="note" tabs={noteTabs} onSelect={chooseTab} />
+                </>
+              ) : (
+                <span className="notes-tabspacer" />
+              )}
+              <NotesMenu
+                buttonRef={menuButtonRef}
+                noteName={activeClip?.name}
+                canWrite={handle !== null}
+                canResize={!fill}
+                onNewNote={openCapture}
+                onRename={() => activeClip && setSheet({ kind: 'edit', id: activeClip.id })}
+                onRemove={() => activeClip && void removeClip(activeClip.id)}
+                onAddPdf={() => fileInputRef.current?.click()}
+                onDraw={startDrawing}
+                onResize={() => onSize(nextNotesSize(size))}
+              />
               <input
+                ref={fileInputRef}
                 type="file"
                 accept="application/pdf,.pdf"
                 className="visually-hidden"
                 aria-label="Ajouter un PDF"
+                tabIndex={-1}
                 onChange={handleFile}
               />
-            </label>
-            {(
-              <button
-                type="button"
-                className="notes-btn"
-                aria-label="Dessiner sur la page"
-                ref={drawButtonRef}
-                disabled={!handle || drawing}
-                onClick={startDrawing}
-              >
-                ✏️
-              </button>
-            )}
-            <button type="button" className="notes-btn" aria-label="Capturer la zone affichée" disabled={!handle} onClick={openCapture}>
-              ＋ Zone
-            </button>
-            {!fill && (
-              <button
-                type="button"
-                className="notes-btn"
-                aria-label="Changer la taille des notes"
-                onClick={() => onSize(nextNotesSize(size))}
-              >
-                ⇕
-              </button>
-            )}
-          </>
+            </div>
+          </div>
         )}
       </div>
+      {addedNotice !== null && (
+        <p role="status" aria-label="PDF ajouté" className="notes-toast">
+          {addedNotice}
+        </p>
+      )}
       {(error ?? clips.error ?? ink.error ?? captureError) && (
         <p role="alert" className="notes-error">
           {error ?? clips.error ?? ink.error ?? captureError}
@@ -308,7 +327,14 @@ export function NotesPane({
               Chargement du PDF…
             </p>
           )}
-          {selected === undefined && <p className="notes-empty">Ajoutez le PDF de votre patron pour l'avoir sous les yeux.</p>}
+          {selected === undefined && (
+            <div className="notes-empty">
+              <p>Ajoutez le PDF de votre patron pour l'avoir sous les yeux.</p>
+              <button type="button" className="notes-add" onClick={() => fileInputRef.current?.click()}>
+                ＋ Ajouter un PDF
+              </button>
+            </div>
+          )}
           {handle && selected && activeClip && (
             <PageView
               key={`${selected.id}:clip:${activeClip.id}`}

@@ -93,10 +93,11 @@ describe('<NotesPane /> — pose des grilles repérées sur le PDF', () => {
     expect(within(notes).queryByRole('button', { name: /grille/i })).not.toBeInTheDocument()
   })
 
-  it('hors patron écrit, le bouton ✏️ des notes reste', async () => {
-    setup({ withGrids: false })
+  it('hors patron écrit, le crayon des notes reste, dans le menu ⋯', async () => {
+    const { user } = setup({ withGrids: false })
     await pageShown()
-    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    expect(screen.getByRole('menuitem', { name: /Dessiner sur la page/ })).toBeInTheDocument()
   })
 
   it('ajouter une grille lance tout de suite la recherche, puis propose le cadre trouvé, à ajuster aux coins', async () => {
@@ -188,11 +189,12 @@ describe('<NotesPane /> — pose des grilles repérées sur le PDF', () => {
     it('le crayon de l’aperçu sert aussi sur un patron écrit : la page reste nue, sans pointillés', async () => {
       const { user, container } = setup({ all: [talon] })
       await pageShown()
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Dessiner sur la page/ }))
       expect(screen.getByRole('button', { name: 'Terminer le dessin' })).toBeInTheDocument()
       expect(container.querySelector('.grid-overlay')).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
-      expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Options des notes' })).toHaveFocus()
     })
 
     it('règle une grille enregistrée sans rien chercher : elle est mise à jour, pas dupliquée', async () => {

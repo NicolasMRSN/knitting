@@ -181,6 +181,22 @@ describe('columnBand', () => {
 })
 
 describe('moveCorner', () => {
+  it('déplace aussi le coin haut droit et le coin bas gauche, chacun avec ses deux côtés', () => {
+    expect(moveCorner(box, 'topRight', 0.9, 0.1)).toEqual({ ...box, right: 0.9, top: 0.1 })
+    expect(moveCorner(box, 'bottomLeft', 0.1, 0.7)).toEqual({ ...box, left: 0.1, bottom: 0.7 })
+  })
+
+  it('garde ces deux coins dans la page, et le cadre ouvert', () => {
+    expect(moveCorner(box, 'topRight', 1.4, -0.3)).toEqual({ ...box, right: 1, top: 0 })
+    expect(moveCorner(box, 'bottomLeft', -0.3, 1.4)).toEqual({ ...box, left: 0, bottom: 1 })
+    const topRight = moveCorner(box, 'topRight', 0, 0.95)
+    expect(topRight.right - topRight.left).toBeCloseTo(MIN_BOX_SIDE)
+    expect(topRight.bottom - topRight.top).toBeCloseTo(MIN_BOX_SIDE)
+    const bottomLeft = moveCorner(box, 'bottomLeft', 0.95, 0)
+    expect(bottomLeft.right - bottomLeft.left).toBeCloseTo(MIN_BOX_SIDE)
+    expect(bottomLeft.bottom - bottomLeft.top).toBeCloseTo(MIN_BOX_SIDE)
+  })
+
   it('déplace le coin haut gauche ou bas droit au point demandé', () => {
     expect(moveCorner(box, 'topLeft', 0.1, 0.15)).toEqual({ ...box, left: 0.1, top: 0.15 })
     expect(moveCorner(box, 'bottomRight', 0.9, 0.7)).toEqual({ ...box, right: 0.9, bottom: 0.7 })

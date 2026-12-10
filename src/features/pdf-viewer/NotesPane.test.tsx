@@ -117,14 +117,6 @@ describe('<NotesPane /> — documents', () => {
     expect(onAdd).toHaveBeenCalledWith(file)
   })
 
-  it("liste les PDF du projet et change d'un tap (tricot mystère)", async () => {
-    const { user, onSelect } = setup({ documents: [chale, semaine2], selected: semaine2 })
-    expect(screen.getByRole('button', { name: 'Semaine 2' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Châle' })).toHaveAttribute('aria-pressed', 'false')
-    await user.click(screen.getByRole('button', { name: 'Châle' }))
-    expect(onSelect).toHaveBeenCalledWith('a')
-  })
-
   it('annonce le chargement et les erreurs', () => {
     const loading = setup({ status: 'loading' })
     expect(screen.getByRole('status')).toHaveTextContent(/Chargement/)
@@ -144,20 +136,15 @@ describe('<NotesPane /> — taille', () => {
   it('propose de changer la taille et la donne au conteneur', async () => {
     const { user, onSize, container } = setup({ size: 'large' })
     expect(container.querySelector('section')).toHaveAttribute('data-size', 'large')
-    await user.click(screen.getByRole('button', { name: 'Changer la taille des notes' }))
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Taille de l’aperçu/ }))
     expect(onSize).toHaveBeenCalledWith('min')
   })
 
   it('réduit : plus de page affichée, mais les documents restent accessibles', () => {
     setup({ size: 'min', documents: [chale, semaine2], selected: chale })
     expect(screen.queryByRole('img', { name: /^Page/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Châle' })).toBeInTheDocument()
-  })
-
-  it("ne montre pas les pastilles de PDF quand il n'y en a qu'un (la place sert aux notes)", () => {
-    setup({ documents: [chale] })
-    expect(screen.queryByRole('group', { name: 'PDF du patron' })).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Notes' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Châle' })).toBeInTheDocument()
   })
 })
 
@@ -285,17 +272,9 @@ describe('<NotesPane /> — la page capture le pointeur dans un vrai navigateur'
 })
 
 describe('<NotesPane /> — captures de zone', () => {
-  it('liste la page et les captures du PDF, la page étant celle affichée', () => {
-    setup({ clips: [torsades, montage], page: 2 })
-    const notes = screen.getByRole('group', { name: 'Notes' })
-    expect(within(notes).getByRole('button', { name: '📄 Page 2' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(notes).getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'false')
-    expect(within(notes).getByRole('button', { name: 'Montage' })).toBeInTheDocument()
-  })
-
   it('choisit une capture d’un tap', async () => {
     const { user, onSelectClip } = setup({ clips: [torsades] })
-    await user.click(screen.getByRole('button', { name: 'Torsades' }))
+    await user.click(screen.getByRole('tab', { name: 'Torsades' }))
     expect(onSelectClip).toHaveBeenCalledWith('c1')
   })
 
@@ -303,48 +282,20 @@ describe('<NotesPane /> — captures de zone', () => {
     const { handle } = setup({ clips: [torsades], activeClipId: 'c1' })
     expect(await screen.findByRole('img', { name: 'Note : Torsades' })).toBeInTheDocument()
     await waitFor(() => expect(handle.renders.at(-1)).toMatchObject({ page: 3, region: torsades.region }))
-    expect(screen.getByRole('button', { name: 'Torsades' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '📄 Page 2' })).toHaveAttribute('aria-pressed', 'false')
-  })
-
-  it('revient à la page d’un tap sur la pastille de page', async () => {
-    const { user, onSelectClip } = setup({ clips: [torsades], activeClipId: 'c1' })
-    await user.click(screen.getByRole('button', { name: '📄 Page 2' }))
-    expect(onSelectClip).toHaveBeenCalledWith(null)
+    expect(screen.getByRole('tab', { name: 'Torsades' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Page 2' })).toHaveAttribute('aria-selected', 'false')
   })
 
   it('ignore une capture qui n’appartient pas au PDF affiché', async () => {
     setup({ clips: [torsades], activeClipId: 'd-autre' })
     expect(await screen.findByRole('img', { name: /^Page 2 sur 4/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '📄 Page 2' })).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('un second tap sur la capture active ouvre sa fiche : renommer', async () => {
-    const { user, clipApi } = setup({ clips: [torsades], activeClipId: 'c1' })
-    await user.click(screen.getByRole('button', { name: 'Torsades' }))
-    const name = screen.getByRole('textbox', { name: 'Nom' })
-    expect(name).toHaveValue('Torsades')
-    await user.clear(name)
-    await user.type(name, 'Grosses torsades')
-    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(clipApi.rename).toHaveBeenCalledWith('c1', 'Grosses torsades')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('supprime la capture en deux taps et revient à la page', async () => {
-    const { user, clipApi, onSelectClip } = setup({ clips: [torsades], activeClipId: 'c1' })
-    await user.click(screen.getByRole('button', { name: 'Torsades' }))
-    await user.click(screen.getByRole('button', { name: '🗑 Supprimer' }))
-    expect(clipApi.remove).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Confirmer la suppression' }))
-    expect(clipApi.remove).toHaveBeenCalledWith('c1')
-    await waitFor(() => expect(onSelectClip).toHaveBeenCalledWith(null))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Page 2' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('capture la zone affichée : nom proposé, enregistrement, puis affichage de la nouvelle capture', async () => {
     const { user, clipApi, onSelectClip } = setup({ clips: [clip('x', 'Note 1')] })
-    await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
     expect(screen.getByRole('dialog', { name: 'Nouvelle note' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Nom' })).toHaveValue('Note 2')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
@@ -362,7 +313,8 @@ describe('<NotesPane /> — captures de zone', () => {
 
   it('capture depuis une capture : la page est celle de la capture', async () => {
     const { user, clipApi } = setup({ clips: [torsades], activeClipId: 'c1' })
-    await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(clipApi.add).toHaveBeenCalled())
     const added = clipApi.add.mock.calls[0]?.[0] as NewClip
@@ -374,7 +326,8 @@ describe('<NotesPane /> — captures de zone', () => {
 
   it('n’affiche pas la nouvelle capture quand l’enregistrement échoue', async () => {
     const { user, onSelectClip, clipApi } = setup({ created: null })
-    await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(clipApi.add).toHaveBeenCalled())
     expect(onSelectClip).not.toHaveBeenCalled()
@@ -383,16 +336,18 @@ describe('<NotesPane /> — captures de zone', () => {
 
   it('agrandit d’abord les notes réduites, puis dit qu’il n’y a rien à capturer si la page n’est pas prête', async () => {
     const { user, onSize, clipApi } = setup({ size: 'min' })
-    await user.click(screen.getByRole('button', { name: 'Capturer la zone affichée' }))
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
     expect(onSize).toHaveBeenCalledWith('small')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(clipApi.add).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent("Rien à capturer pour l'instant")
   })
 
-  it('désactive la capture sans PDF ouvert', () => {
-    setup({ documents: [], selected: undefined, status: 'idle' })
-    expect(screen.getByRole('button', { name: 'Capturer la zone affichée' })).toBeDisabled()
+  it('désactive la capture sans PDF ouvert', async () => {
+    const { user } = setup({ documents: [], selected: undefined, status: 'idle' })
+    await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+    expect(screen.getByRole('menuitem', { name: /Nouvelle note/ })).toBeDisabled()
   })
 
   it('affiche l’erreur de stockage des captures', () => {
@@ -439,7 +394,7 @@ describe('<NotesPane /> — captures de zone', () => {
       scrollIntoView.mockClear()
       rerender(pane(2, 'c2'))
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
-      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('button', { name: 'Montage' }))
+      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('tab', { name: 'Montage' }))
     })
   })
 })
@@ -472,32 +427,27 @@ describe('<NotesPane /> — dessin', () => {
   async function startDrawing(options: Options = {}) {
     const result = setup(options)
     await waitFor(() => expect(transform().scale).toBe(0.6))
-    await result.user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
+    await openMenu(result.user)
+    await result.user.click(screen.getByRole('menuitem', { name: /Dessiner sur la page/ }))
     return result
   }
 
   it('propose de dessiner, remplace les pastilles par les outils, et agrandit les notes', async () => {
     const { onSize } = await startDrawing()
     expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Notes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: 'Notes' })).not.toBeInTheDocument()
     expect(onSize).toHaveBeenCalledWith('large')
   })
 
   it('laisse toute la largeur aux outils : plus de capture ni d’ajout de PDF pendant le dessin', async () => {
     await startDrawing()
-    expect(screen.queryByRole('button', { name: 'Capturer la zone affichée' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Options des notes' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Ajouter un PDF')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Dessiner sur la page' })).not.toBeInTheDocument()
   })
 
   it('ne redemande pas d’agrandir quand les notes le sont déjà', async () => {
     const { onSize } = await startDrawing({ size: 'large' })
     expect(onSize).not.toHaveBeenCalled()
-  })
-
-  it('ne propose pas de dessiner sans page affichée', () => {
-    setup({ status: 'loading' })
-    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toBeDisabled()
   })
 
   it('enregistre le trait du doigt, en fractions de la page (stylo rouge moyen par défaut)', async () => {
@@ -626,11 +576,11 @@ describe('<NotesPane /> — dessin', () => {
     expect(screen.getByRole('button', { name: 'Tout effacer sur cette page' })).toBeDisabled()
   })
 
-  it('termine le dessin : les pastilles reviennent et la page se déplace de nouveau', async () => {
+  it('termine le dessin : les onglets reviennent et la page se déplace de nouveau', async () => {
     const { user, inkApi } = await startDrawing()
     await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
     expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Notes' })).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: 'Notes' })).toBeInTheDocument()
     swipe([60, 120], [300, 120])
     expect(inkApi.add).not.toHaveBeenCalled()
   })
@@ -653,7 +603,7 @@ describe('<NotesPane /> — dessin', () => {
     const { user } = await startDrawing()
     expect(screen.getByRole('button', { name: 'Stylo' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
-    expect(screen.getByRole('button', { name: 'Dessiner sur la page' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Options des notes' })).toHaveFocus()
   })
 
   it('Échap termine le dessin', async () => {
@@ -684,6 +634,238 @@ describe('<NotesPane /> — dessin', () => {
   })
 })
 
+/** Ouvre le menu ⋯ des notes. */
+const openMenu = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Options des notes' }))
+
+describe('<NotesPane /> — onglets', () => {
+  it('montre la page et les notes en onglets : celui qui est ouvert est sélectionné, les autres se voient', () => {
+    setup({ clips: [torsades, montage], page: 2, activeClipId: 'c1' })
+    const notes = screen.getByRole('tablist', { name: 'Notes' })
+    expect(within(notes).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['📄Page 2', '✂Torsades', '✂Montage'])
+    expect(within(notes).getByRole('tab', { name: 'Torsades' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(notes).getByRole('tab', { name: 'Page 2' })).toHaveAttribute('aria-selected', 'false')
+    expect(within(notes).getByRole('tab', { name: 'Montage' })).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('un seul PDF : une seule rangée d’onglets ; plusieurs PDF : une rangée « PDF » au-dessus, tous visibles', async () => {
+    const one = setup({ documents: [chale] })
+    expect(screen.queryByRole('tablist', { name: 'PDF du patron' })).not.toBeInTheDocument()
+    one.unmount()
+    const { user, onSelect } = setup({ documents: [chale, semaine2], selected: semaine2 })
+    const pdfs = screen.getByRole('tablist', { name: 'PDF du patron' })
+    expect(within(pdfs).getAllByRole('tab')).toHaveLength(2)
+    expect(within(pdfs).getByRole('tab', { name: 'Semaine 2' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(pdfs).getByRole('tab', { name: 'Châle' })).toHaveAttribute('aria-selected', 'false')
+    await user.click(within(pdfs).getByRole('tab', { name: 'Châle' }))
+    expect(onSelect).toHaveBeenCalledWith('a')
+  })
+
+  it('revient à la page en touchant l’onglet de la page, passe à une note en touchant la sienne', async () => {
+    const { user, onSelectClip } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await user.click(screen.getByRole('tab', { name: 'Page 2' }))
+    expect(onSelectClip).toHaveBeenLastCalledWith(null)
+    await user.click(screen.getByRole('tab', { name: 'Torsades' }))
+    expect(onSelectClip).toHaveBeenLastCalledWith('c1')
+  })
+
+  it('un seul onglet se tabule (celui qui est ouvert) ; les flèches passent de l’un à l’autre', async () => {
+    const { user } = setup({ clips: [torsades, montage] })
+    const tabs = within(screen.getByRole('tablist', { name: 'Notes' })).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1])
+    tabs[0]?.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(tabs[1]).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(tabs[2]).toHaveFocus()
+    await user.keyboard('{ArrowRight}')
+    expect(tabs[0]).toHaveFocus()
+    await user.keyboard('{ArrowLeft}')
+    expect(tabs[2]).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(tabs[0]).toHaveFocus()
+  })
+
+  it('dit que le PDF ajouté s’ajoute aux autres : les anciens et leurs notes sont toujours là', async () => {
+    const callbacks = { onSelect: vi.fn(), onAdd: vi.fn(), onSize: vi.fn(), onSelectClip: vi.fn() }
+    const props = { handle: fakeHandle(4), status: 'ready' as const, error: null, page: 1, size: 'small' as const, clips: noClips, ink: noInk, activeClipId: null, ...callbacks }
+    const { rerender } = render(<NotesPane {...props} documents={[chale]} selected={chale} />)
+    expect(screen.queryByRole('status', { name: 'PDF ajouté' })).not.toBeInTheDocument()
+    rerender(<NotesPane {...props} documents={[chale, semaine2]} selected={semaine2} />)
+    const added = screen.getByRole('status', { name: 'PDF ajouté' })
+    expect(added).toHaveTextContent('« Semaine 2 » ajouté. « Châle » et ses notes sont toujours là.')
+    const pdfs = screen.getByRole('tablist', { name: 'PDF du patron' })
+    expect(within(pdfs).getByRole('tab', { name: 'Châle' })).toBeInTheDocument()
+    expect(within(pdfs).getByRole('tab', { name: 'Semaine 2' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('n’annonce rien pour le tout premier PDF, ni quand on se contente de changer de PDF', () => {
+    const callbacks = { onSelect: vi.fn(), onAdd: vi.fn(), onSize: vi.fn(), onSelectClip: vi.fn() }
+    const props = { handle: fakeHandle(4), status: 'ready' as const, error: null, page: 1, size: 'small' as const, clips: noClips, ink: noInk, activeClipId: null, ...callbacks }
+    const { rerender } = render(<NotesPane {...props} documents={[]} selected={undefined} />)
+    rerender(<NotesPane {...props} documents={[chale]} selected={chale} />)
+    expect(screen.queryByRole('status', { name: 'PDF ajouté' })).not.toBeInTheDocument()
+    rerender(<NotesPane {...props} documents={[chale]} selected={chale} page={3} />)
+    expect(screen.queryByRole('status', { name: 'PDF ajouté' })).not.toBeInTheDocument()
+  })
+})
+
+describe('<NotesPane /> — menu des notes (⋯)', () => {
+  it('est fermé au départ ; le bouton ⋯ l’ouvre et le referme, Échap aussi en rendant le focus au bouton', async () => {
+    const { user } = setup()
+    const button = screen.getByRole('button', { name: 'Options des notes' })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await user.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menu', { name: 'Options des notes' })).toBeInTheDocument()
+    await user.click(button)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await user.click(button)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+  })
+
+  it('se referme en touchant ailleurs', async () => {
+    const { user } = setup()
+    await openMenu(user)
+    await user.click(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('met le focus sur la première entrée, et les flèches parcourent les entrées actives', async () => {
+    const { user } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await openMenu(user)
+    const items = screen.getAllByRole('menuitem')
+    expect(items[0]).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(items[1]).toHaveFocus()
+    await user.keyboard('{ArrowUp}{ArrowUp}')
+    expect(items.at(-1)).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(items[0]).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(items.at(-1)).toHaveFocus()
+  })
+
+  it('propose : nouvelle note, renommer, supprimer, ajouter un PDF, dessiner, taille', async () => {
+    const { user } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await openMenu(user)
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      '＋Nouvelle note',
+      '✎Renommer « Torsades »',
+      '🗑Supprimer « Torsades »',
+      '📄Ajouter un PDF…',
+      '✏️Dessiner sur la page',
+      '⇕Taille de l’aperçu',
+    ])
+  })
+
+  it('« Nouvelle note » enregistre la zone affichée sous un nom proposé', async () => {
+    const { user, clipApi, onSelectClip } = setup({ clips: [clip('x', 'Note 1')] })
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nouvelle note' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Nom' })).toHaveValue('Note 2')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(clipApi.add).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onSelectClip).toHaveBeenCalledWith('nouvelle'))
+  })
+
+  it('« Renommer » est grisé sur la page (ce n’est pas une note) ; sur une note, il ouvre sa fiche', async () => {
+    const onPage = setup({ clips: [torsades] })
+    await openMenu(onPage.user)
+    expect(screen.getByRole('menuitem', { name: /Renommer la note/ })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: /Supprimer la note/ })).toBeDisabled()
+    onPage.unmount()
+    const { user, clipApi } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Renommer « Torsades »/ }))
+    const name = screen.getByRole('textbox', { name: 'Nom' })
+    expect(name).toHaveValue('Torsades')
+    await user.clear(name)
+    await user.type(name, 'Grosses torsades')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(clipApi.rename).toHaveBeenCalledWith('c1', 'Grosses torsades')
+  })
+
+  it('« Supprimer » demande deux touchers, puis revient à la page', async () => {
+    const { user, clipApi, onSelectClip } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Supprimer « Torsades »/ }))
+    expect(clipApi.remove).not.toHaveBeenCalled()
+    const armed = screen.getByRole('menuitem', { name: /Toucher encore pour supprimer « Torsades »/ })
+    await user.click(armed)
+    expect(clipApi.remove).toHaveBeenCalledWith('c1')
+    await waitFor(() => expect(onSelectClip).toHaveBeenCalledWith(null))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('une suppression à moitié faite est oubliée quand le menu se referme', async () => {
+    const { user, clipApi } = setup({ clips: [torsades], activeClipId: 'c1' })
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Supprimer « Torsades »/ }))
+    await user.keyboard('{Escape}')
+    await openMenu(user)
+    expect(screen.getByRole('menuitem', { name: /Supprimer « Torsades »/ })).toBeInTheDocument()
+    expect(clipApi.remove).not.toHaveBeenCalled()
+  })
+
+  it('« Ajouter un PDF… » ouvre le choix de fichier ; le fichier choisi s’ajoute', async () => {
+    const { user, onAdd } = setup()
+    const input = screen.getByLabelText('Ajouter un PDF') as HTMLInputElement
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined)
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Ajouter un PDF/ }))
+    expect(open).toHaveBeenCalledOnce()
+    const file = new File(['x'], 'semaine2.pdf', { type: 'application/pdf' })
+    await user.upload(input, file)
+    expect(onAdd).toHaveBeenCalledWith(file)
+  })
+
+  it('« Dessiner » lance le dessin ; à la fin, le focus revient au bouton ⋯', async () => {
+    const { user } = setup()
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Dessiner sur la page/ }))
+    expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
+    expect(screen.getByRole('button', { name: 'Options des notes' })).toHaveFocus()
+  })
+
+  it('« Taille de l’aperçu » passe à la taille suivante', async () => {
+    const { user, onSize } = setup({ size: 'large' })
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: /Taille de l’aperçu/ }))
+    expect(onSize).toHaveBeenCalledWith('min')
+  })
+
+  it('grise « Nouvelle note » et « Dessiner » sans page affichée', async () => {
+    const { user } = setup({ status: 'loading' })
+    await openMenu(user)
+    expect(screen.getByRole('menuitem', { name: /Nouvelle note/ })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: /Dessiner sur la page/ })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: /Ajouter un PDF/ })).toBeEnabled()
+  })
+
+  it('en pleine hauteur (patron écrit), pas d’entrée de taille', async () => {
+    const user = userEvent.setup()
+    render(
+      <NotesPane documents={[chale]} selected={chale} handle={fakeHandle(4)} status="ready" error={null} page={1} size="small" clips={noClips} ink={noInk} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={vi.fn()} fill />,
+    )
+    await openMenu(user)
+    expect(screen.queryByRole('menuitem', { name: /Taille de l’aperçu/ })).not.toBeInTheDocument()
+  })
+
+  it('sans PDF, l’aperçu propose d’en ajouter un d’un bouton visible', async () => {
+    const { user } = setup({ documents: [], selected: undefined, status: 'idle' })
+    const input = screen.getByLabelText('Ajouter un PDF') as HTMLInputElement
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined)
+    await user.click(screen.getByRole('button', { name: '＋ Ajouter un PDF' }))
+    expect(open).toHaveBeenCalledOnce()
+  })
+})
+
 describe('<NotesPane /> — pleine hauteur (patron écrit)', () => {
   it('prend la place libre : plus de bouton de taille, et le dessin n’agrandit rien', async () => {
     const onSize = vi.fn()
@@ -692,8 +874,9 @@ describe('<NotesPane /> — pleine hauteur (patron écrit)', () => {
       <NotesPane documents={[chale]} selected={chale} handle={fakeHandle(4)} status="ready" error={null} page={1} size="small" clips={noClips} ink={noInk} activeClipId={null} onSelectClip={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onSize={onSize} fill />,
     )
     expect(container.querySelector('section')).toHaveAttribute('data-fill', 'true')
-    expect(screen.queryByRole('button', { name: 'Changer la taille des notes' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Dessiner sur la page' }))
+    await openMenu(user)
+    expect(screen.queryByRole('menuitem', { name: /Taille de l’aperçu/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('menuitem', { name: /Dessiner sur la page/ }))
     expect(onSize).not.toHaveBeenCalled()
   })
 })

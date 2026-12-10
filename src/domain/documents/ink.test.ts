@@ -55,6 +55,11 @@ describe('createStroke', () => {
     expect(createStroke({ ...base, zone: 'notes' }).zone).toBe('notes')
   })
 
+  it('garde la grille sur laquelle il a été tracé, et n’en invente pas une', () => {
+    expect(createStroke({ ...base, zone: 'zone', gridId: 'g1' }).gridId).toBe('g1')
+    expect('gridId' in createStroke({ ...base, zone: 'zone' })).toBe(false)
+  })
+
   it('ramène dans la page un doigt qui a glissé hors du PDF', () => {
     const { points } = createStroke({ ...base, points: [{ x: -0.2, y: 0.3 }, { x: 1.4, y: 1.2 }] })
     expect(points).toEqual([

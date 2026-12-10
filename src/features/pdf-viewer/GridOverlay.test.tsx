@@ -24,13 +24,26 @@ describe('<GridOverlay />', () => {
 
   it('surligne le rang et marque la colonne en suivi, sans les filets', () => {
     const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} />)
-    const band = container.querySelector('.grid-band')
-    // Rang 1 : en bas du cadre (bas = 0,6 ; hauteur d'un rang = 0,05).
-    expect(Number(band?.getAttribute('y'))).toBeCloseTo(0.55)
-    expect(Number(band?.getAttribute('height'))).toBeCloseTo(0.05)
-    // Colonne 1 : à droite du cadre (milieu de la dernière colonne).
-    expect(Number(container.querySelector('.grid-column')?.getAttribute('x1'))).toBeCloseTo(0.86)
+    const band = container.querySelector<HTMLElement>('.grid-band')
+    // Rang 1 : en bas du cadre (bas = 0,6 ; hauteur d'un rang = 0,05), en pourcentages de la page.
+    expect(Number.parseFloat(band?.style.top ?? '')).toBeCloseTo(55)
+    expect(Number.parseFloat(band?.style.height ?? '')).toBeCloseTo(5)
+    expect(Number.parseFloat(band?.style.left ?? '')).toBeCloseTo(10)
+    expect(Number.parseFloat(band?.style.width ?? '')).toBeCloseTo(80)
+    // Colonne 1 : à droite du cadre (milieu de la dernière colonne), sur toute la hauteur du cadre.
+    const column = container.querySelector<HTMLElement>('.grid-column')
+    expect(Number.parseFloat(column?.style.left ?? '')).toBeCloseTo(86)
+    expect(Number.parseFloat(column?.style.top ?? '')).toBeCloseTo(20)
+    expect(Number.parseFloat(column?.style.height ?? '')).toBeCloseTo(40)
     expect(container.querySelector('.grid-lines')).not.toBeInTheDocument()
+  })
+
+  it('pose les marqueurs de rang et de colonne en éléments de la page, pas en tracés du calque SVG : ils ne touchent pas à l’image de la grille', () => {
+    const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} />)
+    expect(container.querySelector('svg .grid-band')).not.toBeInTheDocument()
+    expect(container.querySelector('svg .grid-column')).not.toBeInTheDocument()
+    expect(container.querySelector('.grid-band')).toBeInTheDocument()
+    expect(container.querySelector('.grid-column')).toBeInTheDocument()
   })
 
   it('marque la colonne en suivi même sans qu’on la demande : colonne 1 par défaut', () => {
@@ -95,7 +108,29 @@ describe('<GridOverlay />', () => {
     expect(screen.getByText('Talon')).toHaveClass('grid-name')
   })
 
-  it('offre deux poignées en calibrage, déplaçables au clavier', async () => {
+  it('offre quatre poignées en calibrage, une par coin, chacune à son coin du cadre', () => {
+    renderInPage(<GridOverlay {...grid} mode="manual" onCorner={vi.fn()} />)
+    const at = (name: string) => screen.getByRole('button', { name })
+    expect(at('Coin haut gauche du cadre')).toHaveStyle({ left: '10%', top: '20%' })
+    expect(at('Coin haut droit du cadre')).toHaveStyle({ left: '90%', top: '20%' })
+    expect(at('Coin bas gauche du cadre')).toHaveStyle({ left: '10%', top: '60%' })
+    expect(at('Coin bas droit du cadre')).toHaveStyle({ left: '90%', top: '60%' })
+  })
+
+  it('déplace le coin haut droit ou bas gauche au doigt, en fractions de la page', () => {
+    const onCorner = vi.fn()
+    renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} />)
+    const topRight = screen.getByRole('button', { name: 'Coin haut droit du cadre' })
+    fireEvent.pointerDown(topRight, { pointerId: 1, clientX: 900, clientY: 200 })
+    fireEvent.pointerMove(topRight, { pointerId: 1, clientX: 850, clientY: 150 })
+    expect(onCorner).toHaveBeenLastCalledWith('topRight', 0.85, 0.15)
+    const bottomLeft = screen.getByRole('button', { name: 'Coin bas gauche du cadre' })
+    fireEvent.pointerDown(bottomLeft, { pointerId: 2, clientX: 100, clientY: 600 })
+    fireEvent.pointerMove(bottomLeft, { pointerId: 2, clientX: 150, clientY: 650 })
+    expect(onCorner).toHaveBeenLastCalledWith('bottomLeft', 0.15, 0.65)
+  })
+
+  it('déplace les poignées au clavier', async () => {
     const onCorner = vi.fn()
     const user = userEvent.setup()
     renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} />)

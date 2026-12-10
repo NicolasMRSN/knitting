@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette — retour QA du 10 déc. : onglets de notes et menu des notes</title>
+<style>
+  :root { --bg:#faf6f0; --surface:#fff; --ink:#26222b; --muted:#645d6e; --line:#e3dcd2; --primary:#2f5d62; --accent:#d9663f; font-family: system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color:var(--ink); }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#ece6dc; padding:20px; }
+  h1.page { font-size:1rem; margin:0 0 4px; }
+  p.lead { margin:0 0 16px; font-size:.85rem; color:#4a4453; max-width:860px; }
+  .row { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; margin-bottom:24px; }
+  .col { display:grid; gap:6px; }
+  .col > b { font-size:.8rem; }
+  .note { font-size:.78rem; color:#4a4453; max-width:380px; margin:0; }
+  .decision { background:#fff1cc; color:#5c4300; border-radius:12px; padding:10px 12px; font-size:.8rem; max-width:380px; }
+  .phone { width:380px; background:var(--bg); border-radius:22px; border:2px solid #cbbfae; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .above { height:120px; border:1px dashed var(--line); border-radius:10px; display:grid; place-items:center; color:var(--muted); font-size:.78rem; text-align:center; padding:0 12px; }
+
+  /* Conteneur de notes */
+  .notes { position:relative; display:flex; flex-direction:column; height:300px; border:1px solid var(--line); border-radius:10px; overflow:visible; background:#e4ded5; }
+  .tabs { flex:none; background:#f6f1ea; border-bottom:1px solid var(--line); border-radius:10px 10px 0 0; padding-top:6px; }
+  .tabrow { display:flex; align-items:flex-end; gap:0; min-height:44px; }
+  .tabrow + .tabrow { margin-top:2px; }
+  .rowlabel { flex:none; width:56px; padding:0 0 10px 8px; font-size:.68rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .scroller { position:relative; flex:1; min-width:0; display:flex; align-items:flex-end; gap:4px; overflow-x:auto; scrollbar-width:none; padding:0 14px 0 0; }
+  .scroller::-webkit-scrollbar { display:none; }
+  .scrollwrap { position:relative; flex:1; min-width:0; display:flex; }
+  .scrollwrap::after { content:''; position:absolute; right:0; top:0; bottom:0; width:18px; pointer-events:none; background:linear-gradient(to right, rgba(246,241,234,0), #f6f1ea); }
+  .tab { flex:none; display:inline-flex; align-items:center; gap:6px; height:40px; padding:0 14px; border:1px solid var(--line); border-bottom:0; border-radius:10px 10px 0 0; background:#ebe4d9; color:#5b5466; font:inherit; font-size:.82rem; font-weight:600; white-space:nowrap; cursor:pointer; }
+  .tab[aria-selected='true'] { position:relative; height:44px; background:#fff; color:var(--ink); font-weight:800; border-color:#d3c9bb; box-shadow:inset 0 3px 0 var(--primary); margin-bottom:-1px; border-bottom:1px solid #fff; }
+  .tab .ico { font-size:.95rem; }
+  .tab.pdf[aria-selected='true'] { box-shadow:inset 0 3px 0 var(--accent); }
+  .menu-btn { flex:none; width:44px; height:44px; margin:0 2px 0 0; border:0; border-radius:12px; background:transparent; font-size:1.4rem; font-weight:800; color:var(--primary); cursor:pointer; }
+  .menu-btn[aria-expanded='true'] { background:#fff; box-shadow:0 0 0 1px var(--line); }
+  .body { position:relative; flex:1; min-height:0; background:#fff; margin:0; overflow:hidden; border-radius:0 0 10px 10px; display:grid; place-items:center; color:var(--muted); font-size:.82rem; text-align:center; padding:0 18px; }
+  .body b { color:var(--ink); }
+
+  /* Menu */
+  .menu { position:absolute; right:6px; top:56px; z-index:5; width:276px; background:#fff; border:1px solid #d3c9bb; border-radius:14px; box-shadow:0 10px 28px rgba(38,34,43,.22); padding:6px; display:none; }
+  .menu.open { display:block; }
+  .menu button { width:100%; min-height:44px; display:flex; align-items:center; gap:10px; padding:0 12px; border:0; border-radius:10px; background:none; font:inherit; font-size:.88rem; font-weight:600; color:var(--ink); text-align:left; cursor:pointer; }
+  .menu button:hover { background:#f6f1ea; }
+  .menu button[disabled] { opacity:.4; cursor:default; }
+  .menu button.danger { color:#9b2a10; }
+  .menu button.danger.armed { background:#9b2a10; color:#fff; }
+  .menu hr { border:0; border-top:1px solid var(--line); margin:4px 6px; }
+  .menu small { display:block; padding:0 12px 6px; color:var(--muted); font-size:.72rem; }
+  .sheet { position:absolute; left:8px; right:8px; bottom:8px; z-index:6; display:none; background:#fff; border:1px solid #d3c9bb; border-radius:14px; box-shadow:0 10px 28px rgba(38,34,43,.22); padding:10px; gap:8px; }
+  .sheet.open { display:grid; }
+  .sheet label { font-size:.78rem; font-weight:700; }
+  .sheet input { min-height:44px; border:1px solid var(--line); border-radius:10px; padding:0 12px; font:inherit; }
+  .sheet .btns { display:flex; gap:6px; }
+  .sheet .btns button { flex:1; min-height:44px; border-radius:12px; border:1px solid var(--line); background:#fff; font:inherit; font-weight:700; cursor:pointer; }
+  .sheet .btns .primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .toast { position:absolute; left:8px; right:8px; top:8px; z-index:7; display:none; background:#26222b; color:#fff; border-radius:10px; padding:8px 12px; font-size:.8rem; }
+  .toast.show { display:block; }
+
+  /* Avant */
+  .before .chip { flex:none; height:32px; padding:0 12px; border-radius:99px; border:1px solid var(--line); background:#fff; font-size:.8rem; font-weight:700; white-space:nowrap; display:inline-flex; align-items:center; }
+  .before .chip.on { background:var(--primary); color:#fff; border-color:var(--primary); }
+  .before .bar { display:flex; align-items:center; gap:6px; min-height:40px; padding:0 4px; background:#f6f1ea; border:1px solid var(--line); border-radius:10px 10px 0 0; overflow:hidden; }
+  .before .btn { flex:none; font-weight:700; color:var(--primary); font-size:.95rem; padding:0 6px; }
+</style>
+</head>
+<body>
+<h1 class="page">Retour QA du 10 déc. — points 4 et 5 : onglets de notes et menu des notes</h1>
+<p class="lead">Maquette à valider avant tout code (CLAUDE.md, workflow). L'aperçu du bas garde sa place et sa taille ; seule sa barre du haut change. Essayez-la : touchez les onglets, le bouton <b>⋯</b> à droite, puis « Ajouter un PDF… ».</p>
+
+<div class="row">
+  <div class="col">
+    <b>Avant (aujourd'hui, après l'ajout d'un PDF : ses notes sont poussées hors de vue)</b>
+    <div class="phone before">
+      <div class="above">… la grille, ses colonnes …</div>
+      <div class="bar">
+        <span class="chip">d</span><span class="chip on">second</span>
+        <span style="border-left:1px solid var(--line);height:24px"></span>
+        <span class="chip">📄 Pa…</span>
+        <span class="btn">＋ PDF</span><span class="btn">✏️</span><span class="btn">＋ Zone</span><span class="btn">⇕</span>
+      </div>
+      <div class="body" style="height:120px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px">Les PDF et les notes sont des pastilles identiques, dans une seule rangée qui défile : on ne voit pas ce qui existe ni ce qui est ouvert, et gérer les notes demande de deviner (toucher la pastille déjà ouverte).</div>
+    </div>
+  </div>
+
+  <div class="col">
+    <b>Après — à essayer</b>
+    <div class="phone">
+      <div class="above">… la grille, ses colonnes …</div>
+      <div class="notes" id="notes">
+        <div class="toast" id="toast" role="status"></div>
+        <div class="tabs">
+          <div class="tabrow" id="pdfRow" hidden>
+            <span class="rowlabel">PDF</span>
+            <div class="scrollwrap"><div class="scroller" role="tablist" aria-label="PDF du patron" id="pdfTabs"></div></div>
+          </div>
+          <div class="tabrow">
+            <span class="rowlabel">Notes</span>
+            <div class="scrollwrap"><div class="scroller" role="tablist" aria-label="Notes" id="noteTabs"></div></div>
+            <button class="menu-btn" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Options des notes">⋯</button>
+          </div>
+        </div>
+        <div class="body" id="body"></div>
+        <div class="menu" id="menu" role="menu" aria-label="Options des notes">
+          <button role="menuitem" data-act="new">＋ &nbsp;Nouvelle note</button>
+          <small>enregistre la zone du PDF affichée en ce moment</small>
+          <button role="menuitem" data-act="rename" id="miRename">✎ &nbsp;Renommer la note</button>
+          <button role="menuitem" data-act="delete" id="miDelete" class="danger">🗑 &nbsp;Supprimer la note</button>
+          <hr>
+          <button role="menuitem" data-act="pdf">📄 &nbsp;Ajouter un PDF…</button>
+          <button role="menuitem" data-act="draw">✏️ &nbsp;Dessiner sur la note</button>
+          <button role="menuitem" data-act="size">⇕ &nbsp;Taille de l'aperçu</button>
+        </div>
+        <div class="sheet" id="sheet" role="dialog" aria-label="Renommer la note">
+          <label for="nameInput">Nom de la note</label>
+          <input id="nameInput" maxlength="40">
+          <div class="btns"><button id="cancelName">Annuler</button><button class="primary" id="saveName">Enregistrer</button></div>
+        </div>
+      </div>
+      <p class="note" style="margin-top:4px">« Supprimer » demande deux touchers (le second confirme), comme partout dans l'appli. « Renommer » et « Supprimer » sont grisés sur « 📄 Page » : ce n'est pas une note.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="decision"><b>Ce que ça change</b><br>
+      • Un <b>vrai onglet</b> : l'onglet ouvert est blanc, plus haut, avec un liseré de couleur, et rejoint l'aperçu ; les autres sont grisés. On voit tout de suite lesquels existent.<br>
+      • <b>Deux rangées d'onglets</b> dès qu'il y a plusieurs PDF : « PDF » (liseré orange) au-dessus, « Notes » du PDF ouvert (liseré vert) en dessous. Avec un seul PDF, une seule rangée.<br>
+      • <b>Ajouter un PDF ne remplace rien</b> : il devient un onglet de plus dans la rangée « PDF », l'ancien reste là, ses notes aussi. Le nouvel onglet est ouvert ; un message le dit.<br>
+      • <b>Un bouton ⋯</b> à droite des onglets (44 px) ouvre un menu : nouvelle note, renommer, supprimer, ajouter un PDF, dessiner, taille. Les boutons « ＋ PDF », « ✏️ », « ＋ Zone » et « ⇕ » quittent la barre, qui laisse la place aux onglets.<br>
+      • Les onglets défilent sur le côté s'ils sont nombreux, l'onglet ouvert reste visible, un dégradé annonce la suite.
+    </div>
+    <p class="note">Hors périmètre ici : renommer ou retirer un PDF (non demandé). La rangée « PDF » pourrait recevoir le même type de menu plus tard.</p>
+  </div>
+</div>
+
+<script>
+  const state = { pdfs: [{ id: 'p1', name: 'Patron', notes: ['Torsade', 'Bordure'] }], pdf: 'p1', tab: 'page', counter: 3 };
+  const $ = (id) => document.getElementById(id);
+  let armed = false;
+  const toast = (text) => { const t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); };
+  const current = () => state.pdfs.find((p) => p.id === state.pdf);
+  function render() {
+    const pdf = current();
+    $('pdfRow').hidden = state.pdfs.length < 2;
+    $('pdfTabs').innerHTML = state.pdfs.map((p) => `<button class="tab pdf" role="tab" aria-selected="${p.id === state.pdf}" data-pdf="${p.id}"><span class="ico">📘</span>${p.name}</button>`).join('');
+    const tabs = [`<button class="tab" role="tab" aria-selected="${state.tab === 'page'}" data-tab="page"><span class="ico">📄</span>Page 3</button>`]
+      .concat(pdf.notes.map((n) => `<button class="tab" role="tab" aria-selected="${state.tab === n}" data-tab="${n}"><span class="ico">✂</span>${n}</button>`));
+    $('noteTabs').innerHTML = tabs.join('');
+    $('body').innerHTML = state.tab === 'page'
+      ? `<span>Page 3 de <b>${pdf.name}</b>, zoomable.<br>Les notes de ce PDF sont les onglets ci-dessus.</span>`
+      : `<span>Note <b>${state.tab}</b> : la zone du PDF <b>${pdf.name}</b> enregistrée, à la place de la page.</span>`;
+    const isPage = state.tab === 'page';
+    $('miRename').disabled = isPage; $('miDelete').disabled = isPage;
+    $('miRename').textContent = isPage ? '✎  Renommer la note' : `✎  Renommer « ${state.tab} »`;
+    $('miDelete').textContent = isPage ? '🗑  Supprimer la note' : `🗑  Supprimer « ${state.tab} »`;
+    $('miDelete').classList.remove('armed'); armed = false;
+    document.querySelectorAll('[aria-selected="true"]').forEach((el) => el.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+  }
+  const closeMenu = () => { $('menu').classList.remove('open'); $('menuBtn').setAttribute('aria-expanded', 'false'); };
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-tab],[data-pdf],[data-act],#menuBtn');
+    if (!t) { if (!e.target.closest('#menu')) closeMenu(); return; }
+    if (t.id === 'menuBtn') { const open = !$('menu').classList.contains('open'); $('menu').classList.toggle('open', open); t.setAttribute('aria-expanded', String(open)); return; }
+    if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+    if (t.dataset.pdf) { state.pdf = t.dataset.pdf; state.tab = 'page'; render(); return; }
+    const act = t.dataset.act;
+    if (act === 'new') { const name = `Note ${state.counter++}`; current().notes.push(name); state.tab = name; closeMenu(); render(); toast(`« ${name} » créée : la zone affichée est enregistrée.`); }
+    if (act === 'rename') { closeMenu(); $('nameInput').value = state.tab; $('sheet').classList.add('open'); $('nameInput').focus(); }
+    if (act === 'delete') { if (!armed) { armed = true; t.classList.add('armed'); t.textContent = `🗑  Toucher encore pour supprimer « ${state.tab} »`; return; } const pdf = current(); pdf.notes = pdf.notes.filter((n) => n !== state.tab); state.tab = 'page'; closeMenu(); render(); toast('Note supprimée.'); }
+    if (act === 'pdf') { const n = state.pdfs.length + 1; const id = `p${n}`; const old = current().name; const name = `Semaine ${n}`; state.pdfs.push({ id, name, notes: [] }); state.pdf = id; state.tab = 'page'; closeMenu(); render(); toast(`« ${name} » ajouté. « ${old} » et ses notes sont toujours là.`); }
+    if (act === 'draw') { closeMenu(); toast('Le crayon s’ouvre sur la note (barre d’outils habituelle).'); }
+    if (act === 'size') { closeMenu(); toast('L’aperçu change de taille : petit, grand, réduit.'); }
+  });
+  $('cancelName').onclick = () => $('sheet').classList.remove('open');
+  $('saveName').onclick = () => { const name = $('nameInput').value.trim(); if (name) { const pdf = current(); pdf.notes = pdf.notes.map((n) => (n === state.tab ? name : n)); state.tab = name; render(); } $('sheet').classList.remove('open'); };
+  render();
+</script>
+</body>
+</html>

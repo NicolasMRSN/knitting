@@ -244,7 +244,15 @@ describe('gribouillis dans la sauvegarde', () => {
     expect(result.ok && result.strokes[0]?.zone).toBe('zone')
   })
 
+  it('garde la grille d’un trait : chaque grille garde ses gribouillis après un export', () => {
+    const result = parseBackup(withStrokes([{ ...stroke, zone: 'zone', gridId: 'g1' }]))
+    expect(result.ok && result.strokes[0]?.gridId).toBe('g1')
+    const without = parseBackup(withStrokes([{ ...stroke, zone: 'zone' }]))
+    expect(without.ok && 'gridId' in (without.strokes[0] ?? {})).toBe(false)
+  })
+
   it.each([
+    ['avec une grille sans nom', { ...stroke, gridId: '' }],
     ['rattaché à un PDF absent', { ...stroke, documentId: 'inconnu' }],
     ['au-delà des pages du PDF', { ...stroke, page: 5 }],
     ['sans page', { ...stroke, page: 0 }],

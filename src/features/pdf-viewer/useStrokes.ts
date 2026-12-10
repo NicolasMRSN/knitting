@@ -22,6 +22,10 @@ interface UseStrokesOptions {
   readonly documentId: string | undefined
   /** La zone dont on tient les traits : chacune ne voit, ne trace et n'efface que les siens. Les notes par défaut. */
   readonly zone?: InkZone
+  /** La grille dont on tient les traits (zone `'zone'`) : chaque grille ne voit, ne trace et n'efface que les siens. */
+  readonly gridId?: string
+  /** Un trait d'avant les grilles (sans `gridId`) va à la première grille de sa page : vrai si c'est celle-ci. */
+  readonly firstGridOnPage?: (page: number) => boolean
   readonly repository: DocumentRepository
   /** Change quand les traits du dépôt ont été modifiés ailleurs (importation d'une sauvegarde) : on les relit. */
   readonly revision?: number
@@ -47,6 +51,10 @@ export interface PatternInk {
   readonly clearPage: (page: number) => Promise<void>
 }
 
+/** Un trait de la fenêtre d'une grille : tracé sur elle, ou (trait d'avant les grilles) sur la première de sa page. */
+const belongsToGrid = (stroke: Stroke, gridId: string, firstGridOnPage: ((page: number) => boolean) | undefined): boolean =>
+  stroke.gridId === undefined ? (firstGridOnPage?.(stroke.page) ?? false) : stroke.gridId === gridId
+
 const byCreation = (a: Stroke, b: Stroke): number => a.createdAt - b.createdAt
 
 /** Ce qui est déjà en mémoire l'emporte sur ce que le dépôt vient de renvoyer (trait tracé pendant le chargement). */
@@ -61,7 +69,7 @@ function merge(stored: readonly Stroke[], current: readonly Stroke[]): readonly 
  * jamais l'état de l'utilisateur). Un trait apparaît sans attendre le stockage, mais n'y reste pas
  * s'il n'a pas pu être gardé ; un effacement refusé laisse le trait à l'écran.
  */
-export function useStrokes({ documentId, zone = 'notes', repository, revision = 0 }: UseStrokesOptions): PatternInk {
+export function useStrokes({ documentId, zone = 'notes', gridId, firstGridOnPage, repository, revision = 0 }: UseStrokesOptions): PatternInk {
   const [loaded, setLoaded] = useState<{ readonly documentId: string; readonly strokes: readonly Stroke[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Le document affiché maintenant : une écriture lancée pour le précédent ne doit pas toucher à la liste du suivant.
@@ -72,7 +80,10 @@ export function useStrokes({ documentId, zone = 'notes', repository, revision = 
 
   // Jamais les traits du document précédent pendant que ceux du suivant se chargent.
   const allStrokes = loaded !== null && loaded.documentId === documentId ? loaded.strokes : NONE
-  const strokes = useMemo(() => allStrokes.filter((stroke) => strokeZone(stroke) === zone), [allStrokes, zone])
+  const strokes = useMemo(
+    () => allStrokes.filter((stroke) => strokeZone(stroke) === zone && (gridId === undefined || belongsToGrid(stroke, gridId, firstGridOnPage))),
+    [allStrokes, zone, gridId, firstGridOnPage],
+  )
 
   useEffect(() => {
     if (documentId === undefined) return
@@ -109,7 +120,7 @@ export function useStrokes({ documentId, zone = 'notes', repository, revision = 
     if (documentId === undefined) return undefined
     let stroke: Stroke
     try {
-      stroke = createStroke({ ...draft, id: crypto.randomUUID(), documentId, zone, now: Date.now() })
+      stroke = createStroke({ ...draft, id: crypto.randomUUID(), documentId, zone, ...(gridId ? { gridId } : {}), now: Date.now() })
     } catch {
       setError(INVALID_STROKE)
       return undefined

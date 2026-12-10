@@ -64,7 +64,7 @@ export const MIN_BOX_SIDE = 0.05
 /** Cadre de départ du calibrage manuel quand rien n'a été détecté : au milieu de la page. */
 export const DEFAULT_PROPOSAL: GridProposal = { box: { left: 0.1, top: 0.25, right: 0.9, bottom: 0.65 }, columns: 10, rows: 8 }
 
-export type Corner = 'topLeft' | 'bottomRight'
+export type Corner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
 
 const inUnit = (value: number): boolean => value >= 0 && value <= 1
 const isCount = (value: number): boolean => Number.isInteger(value) && value >= 1 && value <= MAX_GRID_SIDE
@@ -185,10 +185,20 @@ function cellIndexAt(edges: readonly number[], t: number): number {
 
 /** Déplace un coin du cadre au point donné, sans sortir de la page ni passer sous la taille minimale. */
 export function moveCorner(box: GridBox, corner: Corner, x: number, y: number): GridBox {
-  if (corner === 'topLeft') {
-    return { ...box, left: clamp(x, 0, box.right - MIN_BOX_SIDE), top: clamp(y, 0, box.bottom - MIN_BOX_SIDE) }
+  const left = clamp(x, 0, box.right - MIN_BOX_SIDE)
+  const top = clamp(y, 0, box.bottom - MIN_BOX_SIDE)
+  const right = clamp(x, box.left + MIN_BOX_SIDE, 1)
+  const bottom = clamp(y, box.top + MIN_BOX_SIDE, 1)
+  switch (corner) {
+    case 'topLeft':
+      return { ...box, left, top }
+    case 'topRight':
+      return { ...box, right, top }
+    case 'bottomLeft':
+      return { ...box, left, bottom }
+    case 'bottomRight':
+      return { ...box, right, bottom }
   }
-  return { ...box, right: clamp(x, box.left + MIN_BOX_SIDE, 1), bottom: clamp(y, box.top + MIN_BOX_SIDE, 1) }
 }
 
 /** Ramène une valeur (fraction de la page) sur le filet le plus proche, s'il est à moins de `tolerance` ; sinon la laisse libre. */

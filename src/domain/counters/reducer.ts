@@ -1,4 +1,4 @@
-import { ruleDue } from './counters'
+import { followValue, ruleDone, ruleDue } from './counters'
 import type { Counter, ReduceResult, TrackerEvent, TrackerState, TriggeredReminder } from './types'
 
 export function createTracker(p: { totalRows?: number | undefined; totalStitches: number }): TrackerState {
@@ -53,7 +53,18 @@ export function reduce(state: TrackerState, event: TrackerEvent): ReduceResult {
     case 'INCREMENT':
       return mapCounter(state, event.id, (c) => (c.kind === 'manual' ? { ...c, value: c.value + 1 } : c))
     case 'DECREMENT':
-      return mapCounter(state, event.id, (c) => (c.kind === 'manual' && c.value > 0 ? { ...c, value: c.value - 1 } : c))
+      // « Retirer 1 » sur tous les compteurs : un compteur lié au rang ou à une règle se calcule depuis son rang de départ,
+      // on le recule donc (d'un rang, ou d'une répétition pour une règle : ses rangs de rappel ne bougent pas).
+      return mapCounter(state, event.id, (c) => {
+        switch (c.kind) {
+          case 'manual':
+            return c.value > 0 ? { ...c, value: c.value - 1 } : c
+          case 'follow':
+            return followValue(c, state.row) > 0 ? { ...c, startRow: c.startRow + 1 } : c
+          case 'rule':
+            return ruleDone(c, state.row) > 0 ? { ...c, startRow: c.startRow + c.every } : c
+        }
+      })
     case 'RESET':
       return mapCounter(state, event.id, (c) => {
         if (c.kind === 'manual') return c.value === 0 ? c : { ...c, value: 0 }

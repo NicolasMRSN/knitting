@@ -30,14 +30,19 @@ describe('<CounterTiles />', () => {
     expect(screen.getByRole('button', { name: /^Diminuer : 0 sur 5, → rang 7 \(dans 4\)\./ })).toBeInTheDocument()
   })
 
-  it("un compteur manuel a − et ＋, les autres n'en ont pas", async () => {
+  it('tous les compteurs ont −, seul le compteur manuel a ＋', async () => {
     const { onEvent, user } = setup([manual, follow, rule])
     await user.click(screen.getByRole('button', { name: 'Ajouter 1 à Torsades' }))
     expect(onEvent).toHaveBeenLastCalledWith({ type: 'INCREMENT', id: 'm' })
     await user.click(screen.getByRole('button', { name: 'Retirer 1 à Torsades' }))
     expect(onEvent).toHaveBeenLastCalledWith({ type: 'DECREMENT', id: 'm' })
-    expect(screen.queryByRole('button', { name: /Ajouter 1 à Motif/ })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /(Ajouter|Retirer) 1 à/ })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /Ajouter 1 à (Motif|Diminuer)/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retirer 1 à Motif' }))
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'DECREMENT', id: 'f' })
+    await user.click(screen.getByRole('button', { name: 'Retirer 1 à Diminuer' }))
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'DECREMENT', id: 'r' })
+    expect(screen.getAllByRole('button', { name: /Ajouter 1 à/ })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Retirer 1 à/ })).toHaveLength(3)
   })
 
   it('ouvre la fiche en touchant la tuile, sans modifier la valeur', async () => {

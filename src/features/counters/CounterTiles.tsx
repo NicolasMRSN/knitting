@@ -11,7 +11,7 @@ interface CounterTilesProps {
   readonly onOpen: (counter: Counter) => void
 }
 
-/** Les compteurs en tuiles : la valeur en grand, − et ＋ seulement pour les compteurs manuels (≥ 44 px). */
+/** Les compteurs en tuiles : la valeur en grand, − sur tous (≥ 44 px), ＋ seulement sur les compteurs manuels. */
 export function CounterTiles({ counters, row, dismissed, onEvent, onOpen }: CounterTilesProps) {
   if (counters.length === 0) {
     return <p className="empty-note">Aucun compteur. Touchez « ＋ Compteur » pour en créer un.</p>
@@ -36,11 +36,11 @@ export function CounterTiles({ counters, row, dismissed, onEvent, onOpen }: Coun
                 </span>
               )}
             </button>
-            {view.adjustable && (
-              <div className="tile-adjust">
-                <button type="button" aria-label={`Retirer 1 à ${counter.name}`} onClick={() => onEvent({ type: 'DECREMENT', id: counter.id })}>
-                  −
-                </button>
+            <div className="tile-adjust">
+              <button type="button" aria-label={`Retirer 1 à ${counter.name}`} onClick={() => onEvent({ type: 'DECREMENT', id: counter.id })}>
+                −
+              </button>
+              {view.adjustable && (
                 <button
                   type="button"
                   className="plus"
@@ -49,8 +49,8 @@ export function CounterTiles({ counters, row, dismissed, onEvent, onOpen }: Coun
                 >
                   ＋
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </li>
         )
       })}

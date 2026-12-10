@@ -23,6 +23,7 @@ Le moteur vit dans `src/domain/counters/` : **fonctions pures et types immuables
 - Une action utilisateur (`NEXT_ROW`, `PREV_ROW`, `SET_COLUMN`, `RESET`) produit un **événement** ; chaque compteur `follow`/`rule` calcule sa nouvelle valeur.
 - `reduce(state, event) → { state, triggeredReminders[] }` ; les rappels sont **dérivés** de l'état (`nextTrigger(counter, currentRow)`), jamais stockés comme minuteurs.
 - Annuler (`PREV_ROW`) doit être l'inverse exact de `NEXT_ROW` ; l'état conserve un **journal d'événements** compact pour l'annulation et la fusion de sync (ADR-0005).
+- **« − » sur tous les compteurs** (retour QA du 10 déc.) : `DECREMENT` d'un compteur manuel retire 1 (jamais sous 0) ; sur un compteur lié au rang (`follow`) il décale `startRow` de 1 (valeur −1, ou une position de boucle en arrière) ; sur une règle (`rule`) il retire une répétition faite (`startRow` + `every`, les rangs de rappel ne bougent pas). Sans effet au départ, et `INCREMENT` reste réservé aux compteurs manuels.
 - Les rappels s'affichent dans l'UI au bon rang (bandeau + vibration/son) ; les notifications push système ne sont pas requises, l'app est ouverte pendant qu'on tricote.
 
 ## Alternatives Considered

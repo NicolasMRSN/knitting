@@ -17,7 +17,7 @@ export interface CounterDescription {
   readonly info: string | null
   /** Règle qui tombe sur ce rang et pas encore acquittée. */
   readonly due: boolean
-  /** Seuls les compteurs manuels ont − et ＋. */
+  /** Seuls les compteurs manuels ont ＋ ; tous ont − (on se trompe parfois). */
   readonly adjustable: boolean
   /** Phrase de la fiche : « Rappel tous les 6 rangs, 5 fois ». */
   readonly summary: string

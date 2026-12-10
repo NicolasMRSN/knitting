@@ -1,8 +1,8 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { makeFollowCounter, makeManualCounter, makeRuleCounter } from './counters'
+import { followValue, makeFollowCounter, makeManualCounter, makeRuleCounter, ruleDone, ruleNext } from './counters'
 import { createTracker, reduce } from './reducer'
-import type { TrackerState } from './types'
+import type { FollowCounter, RuleCounter, TrackerState } from './types'
 
 const base = (over: Partial<TrackerState> = {}): TrackerState => ({
   ...createTracker({ totalRows: 48, totalStitches: 40 }),
@@ -102,11 +102,10 @@ describe('manual counters', () => {
     s = reduce(reduce(reduce(s, { type: 'DECREMENT', id: 'm' }).state, { type: 'DECREMENT', id: 'm' }).state, { type: 'DECREMENT', id: 'm' }).state
     expect(s.counters.find((c) => c.id === 'm')).toMatchObject({ value: 0 })
   })
-  it('ignores unknown ids and non-manual counters', () => {
+  it('ignores unknown ids, and increments of counters that follow the row', () => {
     const s = base()
     expect(reduce(s, { type: 'INCREMENT', id: 'nope' }).state).toBe(s)
     expect(reduce(s, { type: 'INCREMENT', id: 'total' }).state).toBe(s)
-    expect(reduce(s, { type: 'DECREMENT', id: 'total' }).state).toBe(s)
   })
   it('does not mutate the previous state', () => {
     const s = base()
@@ -162,3 +161,42 @@ describe('no-op edge cases keep the same reference', () => {
   })
 })
 
+
+describe('retirer 1 sur un compteur lié au rang ou à une règle', () => {
+  const follow = makeFollowCounter({ id: 'f', name: 'Côtes', startRow: 2 })
+  const loop = makeFollowCounter({ id: 'l', name: 'Motif', every: 4, startRow: 1 })
+  const rule = makeRuleCounter({ id: 'r', name: 'Diminuer', every: 6, times: 5, startRow: 1 })
+  const at = (row: number) => base({ row, totalRows: 100, counters: [follow, loop, rule] })
+
+  it('un compteur lié au rang perd un rang écoulé : sa valeur baisse de 1', () => {
+    const s = reduce(at(10), { type: 'DECREMENT', id: 'f' }).state
+    expect(followValue(s.counters.find((c) => c.id === 'f') as FollowCounter, 10)).toBe(7)
+  })
+
+  it('une boucle recule d’une position', () => {
+    const s = reduce(at(7), { type: 'DECREMENT', id: 'l' }).state
+    expect(followValue(s.counters.find((c) => c.id === 'l') as FollowCounter, 7)).toBe(1)
+  })
+
+  it('une règle perd une répétition faite, sans changer ses rangs de rappel', () => {
+    const s = reduce(at(14), { type: 'DECREMENT', id: 'r' }).state
+    const after = s.counters.find((c) => c.id === 'r') as RuleCounter
+    expect(ruleDone(after, 14)).toBe(1)
+    expect(ruleNext(after, 14)).toBe(ruleNext(rule, 14))
+  })
+
+  it('ne descend pas sous zéro : rien à retirer au départ', () => {
+    const start = at(1)
+    expect(reduce(start, { type: 'DECREMENT', id: 'f' }).state).toBe(start)
+    expect(reduce(start, { type: 'DECREMENT', id: 'l' }).state).toBe(start)
+    expect(reduce(start, { type: 'DECREMENT', id: 'r' }).state).toBe(start)
+  })
+
+  it('ne change pas l’état précédent, et ne fait toujours pas monter un compteur lié', () => {
+    const s = at(10)
+    const snapshot = structuredClone(s)
+    reduce(s, { type: 'DECREMENT', id: 'f' })
+    expect(s).toEqual(snapshot)
+    expect(reduce(s, { type: 'INCREMENT', id: 'f' }).state).toBe(s)
+  })
+})

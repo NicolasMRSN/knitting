@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MARK_COLORS } from '../../domain/pagegrid'
 import { GridPaintPanel } from './GridPaintPanel'
+import type { SimilarState } from './useSimilarCells'
 
 const [orange, green] = MARK_COLORS
 
@@ -76,5 +77,78 @@ describe('<GridPaintPanel />', () => {
     const { user, onClose } = setup()
     await user.click(screen.getByRole('button', { name: 'Terminer' }))
     expect(onClose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('<GridPaintPanel /> : cases semblables', () => {
+  function similar(state: SimilarState, picked: string | null) {
+    const actions = { onFind: vi.fn(), onTolerance: vi.fn(), onApply: vi.fn(), onCancel: vi.fn() }
+    const user = userEvent.setup()
+    render(
+      <GridPaintPanel
+        grids={[talon]}
+        gridId="g1"
+        color={orange}
+        marks={undefined}
+        showRuns
+        onGrid={vi.fn()}
+        onColor={vi.fn()}
+        onToggleRuns={vi.fn()}
+        onClear={vi.fn()}
+        onClose={vi.fn()}
+        similar={{ picked, state, ...actions }}
+      />,
+    )
+    return { user, ...actions }
+  }
+
+  it('sans case choisie, rien à reconnaître', () => {
+    similar({ phase: 'idle' }, null)
+    expect(screen.queryByRole('button', { name: /Reconnaître les cases semblables/ })).not.toBeInTheDocument()
+  })
+
+  it('avec une case choisie : elle est nommée et on peut chercher les semblables', async () => {
+    const { user, onFind } = similar({ phase: 'idle' }, '4,6')
+    expect(screen.getByText(/rang 4, colonne 6/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Reconnaître les cases semblables/ }))
+    expect(onFind).toHaveBeenCalledOnce()
+  })
+
+  it('annonce la comparaison en cours, qu’on peut abandonner', async () => {
+    const { user, onCancel } = similar({ phase: 'searching' }, '4,6')
+    expect(screen.getByText(/Comparaison des cases/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it('montre la proposition : combien de cases, la tolérance, annuler ou colorier dans la couleur choisie', async () => {
+    const { user, onTolerance, onApply, onCancel } = similar({ phase: 'proposal', cells: ['1,1', '2,2', '3,3'], tolerance: 0.4 }, '1,1')
+    expect(screen.getByRole('status', { name: 'Cases trouvées' })).toHaveTextContent('3 cases trouvées')
+    expect(screen.getByText(/pour l’ajouter ou la retirer/)).toBeInTheDocument()
+    const slider = screen.getByRole('slider', { name: 'Tolérance' })
+    expect(slider).toHaveValue('0.4')
+    fireEvent.change(slider, { target: { value: '0.7' } })
+    expect(onTolerance).toHaveBeenLastCalledWith(0.7)
+    await user.click(screen.getByRole('button', { name: 'Colorier en orange' }))
+    expect(onApply).toHaveBeenCalledOnce()
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it('une seule case trouvée : au singulier, et rien à colorier de plus quand il n’y en a aucune', () => {
+    similar({ phase: 'proposal', cells: ['1,1'], tolerance: 0.4 }, '1,1')
+    expect(screen.getByRole('status', { name: 'Cases trouvées' })).toHaveTextContent('1 case trouvée')
+  })
+
+  it('aucune case : on ne propose pas de colorier', () => {
+    similar({ phase: 'proposal', cells: [], tolerance: 0.4 }, '1,1')
+    expect(screen.getByRole('button', { name: 'Colorier en orange' })).toBeDisabled()
+  })
+
+  it('dit quand la page ne peut pas être comparée, et laisse réessayer', async () => {
+    const { user, onFind } = similar({ phase: 'error' }, '4,6')
+    expect(screen.getByRole('alert')).toHaveTextContent(/Impossible de comparer/)
+    await user.click(screen.getByRole('button', { name: /Reconnaître les cases semblables/ }))
+    expect(onFind).toHaveBeenCalledOnce()
   })
 })

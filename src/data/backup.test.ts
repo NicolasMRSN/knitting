@@ -155,7 +155,8 @@ describe('sauvegarde complète : PDF et captures de zone', () => {
     expect(result.documents[0]?.document).toEqual(patternDocument)
     expect([...new Uint8Array(result.documents[0]?.data as ArrayBuffer)]).toEqual([...new Uint8Array(pdfBytes())])
     expect(result.clips).toEqual([clip])
-    expect(result.strokes).toEqual([stroke])
+    // Un trait d'avant les zones est relu comme un trait des notes.
+    expect(result.strokes).toEqual([{ ...stroke, zone: 'notes' }])
   })
 
   it('écrit les octets du PDF en base64 dans le fichier', () => {
@@ -238,6 +239,11 @@ describe('gribouillis dans la sauvegarde', () => {
     expect(result.ok && 'secret' in (result.strokes[0] ?? {})).toBe(false)
   })
 
+  it('garde la zone d’un trait : la fenêtre de la grille reste la fenêtre de la grille', () => {
+    const result = parseBackup(withStrokes([{ ...stroke, zone: 'zone' }]))
+    expect(result.ok && result.strokes[0]?.zone).toBe('zone')
+  })
+
   it.each([
     ['rattaché à un PDF absent', { ...stroke, documentId: 'inconnu' }],
     ['au-delà des pages du PDF', { ...stroke, page: 5 }],
@@ -246,6 +252,7 @@ describe('gribouillis dans la sauvegarde', () => {
     ['sans point', { ...stroke, points: [] }],
     ['dont un point n’est pas un nombre', { ...stroke, points: [{ x: 'a', y: 0 }] }],
     ['de couleur hors palette', { ...stroke, color: '#123456' }],
+    ['dans une zone inconnue', { ...stroke, zone: 'ailleurs' }],
     ['de type inconnu', { ...stroke, kind: 'pinceau' }],
     ['de taille inconnue', { ...stroke, size: 'énorme' }],
     ['aux points démesurés', { ...stroke, points: Array.from({ length: 2001 }, () => ({ x: 0.5, y: 0.5 })) }],
@@ -378,8 +385,22 @@ describe('grilles repérées sur le PDF', () => {
     ['un rang de départ 0', { startRow: 0 }],
     ['une case hors grille', { marks: { '9,1': MARK_COLORS[0] } }],
     ['une couleur hors palette', { marks: { '1,1': 'url(http://x)' } }],
+    ['des lignes de colonnes en nombre faux', { columnCuts: [0.5] }],
+    ['des lignes dans le désordre', { rowCuts: [0.6, 0.4, 0.8, 0.9, 0.95, 0.97, 0.98] }],
+    ['des lignes qui ne sont pas des nombres', { columnCuts: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] }],
   ])('refuse %s', (_name, change) => {
     expect(failure(envelope({ projects: [withBadGrid(change)] }))).toMatch(/Projet 1/)
+  })
+
+  it('relit les lignes déplacées d’une grille (colonnes et rangs), et une grille sans elles reste régulière', () => {
+    const cut = createPageGrid({ id: 'c', name: 'Dessus du pied', documentId: 'd1', page: 6, box, columns: 4, rows: 3, columnCuts: [0.2, 0.5, 0.9], rowCuts: [0.3, 0.7] })
+    const project = addPageGrid(withGrids, cut, 6000)
+    const parsed = parseBackup(serializeBackup([project], 7000))
+    expect(parsed).toEqual({ ok: true, projects: [project], documents: [], clips: [], strokes: [] })
+    if (!parsed.ok) throw new Error('relecture')
+    const [first, , third] = parsed.projects[0]?.pageGrids ?? []
+    expect(first).not.toHaveProperty('columnCuts')
+    expect(third).toMatchObject({ columnCuts: [0.2, 0.5, 0.9], rowCuts: [0.3, 0.7] })
   })
 
   it('refuse deux grilles de même identifiant', () => {

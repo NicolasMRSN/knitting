@@ -4,16 +4,15 @@ import {
   lastStroke,
   nextClipName,
   nextNotesSize,
-  INK_COLORS,
   type InkPoint,
   type NotesSize,
   type PatternDocument,
 } from '../../domain/documents'
-import { moveCorner, type Corner, type GridProposal, type PageGrid } from '../../domain/pagegrid'
+import { moveCorner, type Corner, type GridProposal } from '../../domain/pagegrid'
 import { ClipSheet } from './ClipSheet'
 import { GridBar } from './GridBar'
 import { GridOverlay } from './GridOverlay'
-import { InkBar, type InkSettings } from './InkBar'
+import { DEFAULT_INK, InkBar, type InkSettings } from './InkBar'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { PageView, type PageViewHandle } from './PageView'
 import type { PatternClips } from './useClips'
@@ -21,22 +20,14 @@ import type { GridSetup, GridSetupApi } from './useGridSetup'
 import type { PatternInk } from './useStrokes'
 import type { PdfStatus } from './usePatternPdf'
 
-/** Stylo rouge moyen : visible sur un patron imprimé, et rien à régler pour un simple trait. */
-const DEFAULT_INK: InkSettings = {
-  tool: 'pen',
-  size: 'medium',
-  color: INK_COLORS[1],
-}
-
 const NOTHING_TO_CAPTURE = "Rien à capturer pour l'instant : la page n'est pas encore affichée."
 
 /**
  * Les grilles de diagrammes du patron écrit, côté pose : l'ajout et le réglage (`setup`, qui vivent plus haut, dans le
- * suivi) se font sur la page entière, avec les autres grilles de la page en pointillés. Le suivi (rang, colonne) n'est
+ * suivi) se font sur la page entière, la grille en cours seule. Le suivi (rang, colonne) n'est
  * jamais ici : il est dans le conteneur de grille, au-dessus.
  */
 export interface NotesGrids {
-  readonly all: readonly PageGrid[]
   readonly setup: GridSetupApi
 }
 
@@ -65,8 +56,6 @@ interface NotesPaneProps {
   /** Présent pour un patron écrit : la page sert à poser les grilles (le suivi lance l'ajout) ; absent : pas de grille du PDF. */
   readonly grids?: NotesGrids
   /** Le dessin est piloté de l'extérieur (patron écrit : « ✏️ Dessiner » est dans la rangée des grilles, en haut) ; absent : le bouton ✏️ des notes. */
-  readonly drawing?: boolean
-  readonly onDrawingChange?: (drawing: boolean) => void
 }
 
 /**
@@ -91,8 +80,6 @@ export function NotesPane({
   onSize,
   fill = false,
   grids,
-  drawing: drawingProp,
-  onDrawingChange,
 }: NotesPaneProps) {
   const viewRef = useRef<PageViewHandle>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -102,12 +89,7 @@ export function NotesPane({
   const wasDrawing = useRef(false)
   const [sheet, setSheet] = useState<SheetState>(null)
   const [captureError, setCaptureError] = useState<string | null>(null)
-  const [innerDrawing, setInnerDrawing] = useState(false)
-  const drawing = drawingProp ?? innerDrawing
-  const setDrawing = (next: boolean) => {
-    setInnerDrawing(next)
-    onDrawingChange?.(next)
-  }
+  const [drawing, setDrawing] = useState(false)
   const [inkSettings, setInkSettings] = useState<InkSettings>(DEFAULT_INK)
   const activeClip = clips.clips.find((clip) => clip.id === activeClipId)
   const chipsRef = useRef<HTMLDivElement>(null)
@@ -134,7 +116,7 @@ export function NotesPane({
   const gridUsable = grids !== undefined && !activeClip
   const gridSetup = gridUsable ? grids.setup.setup : null
   const gridPhase = gridSetup?.phase
-  const gridOverlay = gridUsable ? overlayFor(gridSetup, grids, selected?.id, shownPage, drawing) : undefined
+  const gridOverlay = gridUsable ? overlayFor(gridSetup, grids) : undefined
 
   const openCapture = () => {
     setCaptureError(null)
@@ -286,7 +268,7 @@ export function NotesPane({
                 onChange={handleFile}
               />
             </label>
-            {!grids && (
+            {(
               <button
                 type="button"
                 className="notes-btn"
@@ -378,24 +360,22 @@ export function NotesPane({
 }
 
 /**
- * Les calques des grilles de la page, seulement quand on pose une grille ou qu'on dessine : les autres grilles de la page en
- * pointillés avec leur nom, et, pendant le réglage, le cadre à ajuster aux coins (avec les filets détectés où il s'aimante).
- * Au repos, la page est nue : le suivi est dans le conteneur de grille.
+ * Le calque de pose d'une grille, seulement quand on en pose ou règle une : le cadre à ajuster aux coins (avec les filets
+ * détectés où il s'aimante). Seule la grille en cours est montrée, pas les autres. Au repos, la page est nue : le suivi
+ * est dans le conteneur de grille.
  */
-function overlayFor(setup: GridSetup | null, grids: NotesGrids, documentId: string | undefined, page: number, drawing: boolean) {
-  if (setup === null && !drawing) return undefined
-  const editingId = setup?.phase === 'manual' ? setup.editingId : null
-  const others = grids.all.filter((grid) => grid.documentId === documentId && grid.page === page && grid.id !== editingId)
+function overlayFor(setup: GridSetup | null, grids: NotesGrids) {
+  if (setup === null) return undefined
   return (
     <>
-      {others.map((grid) => (
-        <GridOverlay key={grid.id} box={grid.box} columns={grid.columns} rows={grid.rows} mode="other" label={grid.name} />
-      ))}
       {setup?.phase === 'manual' && (
         <GridOverlay
           {...setup.proposal}
           mode="manual"
           lines={setup.lines}
+          lineAxis={setup.axis}
+          line={setup.line}
+          onLine={grids.setup.moveLine}
           onCorner={(corner: Corner, x: number, y: number) =>
             grids.setup.update({ ...setup.proposal, box: moveCorner(setup.proposal.box, corner, x, y) } satisfies GridProposal)
           }

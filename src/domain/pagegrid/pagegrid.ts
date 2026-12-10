@@ -17,7 +17,19 @@ export interface GridProposal {
   readonly box: GridBox
   readonly columns: number
   readonly rows: number
+  /**
+   * Les lignes de séparation des colonnes quand elles ne sont pas à intervalles égaux (déplacées à la main ou prises sur
+   * les filets du PDF) : `columns − 1` positions croissantes dans le cadre (0 = bord gauche, 1 = bord droit), de gauche à droite.
+   * Absentes : colonnes régulières.
+   */
+  readonly columnCuts?: readonly number[]
+  /** Idem pour les rangs, de haut en bas (0 = bord haut, 1 = bord bas). */
+  readonly rowCuts?: readonly number[]
 }
+
+/** Les lignes d'une grille ne sont lisibles que si elles sont `count − 1`, croissantes et strictement à l'intérieur du cadre. */
+const cutsFit = (cuts: readonly number[], count: number): boolean =>
+  cuts.length === count - 1 && cuts.every((cut, index) => cut > 0 && cut < 1 && (index === 0 || cut > (cuts[index - 1] as number)))
 
 /** Cases colorées à la main : « rang,colonne » (rang 1 en bas, colonne 1 à droite) → une couleur de la palette. */
 export type GridMarks = Readonly<Record<string, string>>
@@ -94,8 +106,10 @@ export function createPageGrid(params: {
   rows: number
   startRow?: number | undefined
   marks?: GridMarks | undefined
+  columnCuts?: readonly number[] | undefined
+  rowCuts?: readonly number[] | undefined
 }): PageGrid {
-  const { id, name, documentId, page, box, columns, rows, startRow = 1, marks } = params
+  const { id, name, documentId, page, box, columns, rows, startRow = 1, marks, columnCuts, rowCuts } = params
   if (id === '') throw new RangeError('Une grille a besoin d’un identifiant')
   if (documentId === '') throw new RangeError('Une grille a besoin d’un PDF')
   if (!Number.isInteger(page) || page < 1) throw new RangeError('page doit être un entier ≥ 1')
@@ -106,6 +120,8 @@ export function createPageGrid(params: {
     throw new RangeError('Le cadre de la grille doit tenir dans la page')
   }
   if (marks && !marksFit(marks, columns, rows)) throw new RangeError('Une case colorée sort de la grille ou a une couleur inconnue')
+  if (columnCuts && !cutsFit(columnCuts, columns)) throw new RangeError('Les lignes des colonnes ne tiennent pas dans le cadre')
+  if (rowCuts && !cutsFit(rowCuts, rows)) throw new RangeError('Les lignes des rangs ne tiennent pas dans le cadre')
   return {
     id,
     name: name.trim() || DEFAULT_GRID_NAME,
@@ -115,6 +131,8 @@ export function createPageGrid(params: {
     columns,
     rows,
     startRow,
+    ...(columnCuts ? { columnCuts: [...columnCuts] } : {}),
+    ...(rowCuts ? { rowCuts: [...rowCuts] } : {}),
     ...(marks && Object.keys(marks).length > 0 ? { marks } : {}),
   }
 }
@@ -128,17 +146,42 @@ export const gridRow = (grid: Pick<PageGrid, 'rows' | 'startRow'>, trackerRow: n
 
 /** Bande d'un rang de la grille, en fractions de la page. */
 export function rowBand(grid: GridProposal, row: number): { readonly top: number; readonly bottom: number } {
+  if (grid.rowCuts) {
+    const edges = edgesOf(grid.rows, grid.rowCuts)
+    const height = grid.box.bottom - grid.box.top
+    const index = grid.rows - row
+    return { top: grid.box.top + height * (edges[index] as number), bottom: grid.box.top + height * (edges[index + 1] as number) }
+  }
   const height = (grid.box.bottom - grid.box.top) / grid.rows
   return { top: grid.box.bottom - row * height, bottom: grid.box.bottom - (row - 1) * height }
 }
 
 /** Bande d'une colonne de la grille (la colonne 1 est à droite), en fractions de la page. */
 export function columnBand(grid: GridProposal, column: number): { readonly left: number; readonly right: number } {
+  if (grid.columnCuts) {
+    const edges = edgesOf(grid.columns, grid.columnCuts)
+    const width = grid.box.right - grid.box.left
+    const index = grid.columns - column
+    return { left: grid.box.left + width * (edges[index] as number), right: grid.box.left + width * (edges[index + 1] as number) }
+  }
   const width = (grid.box.right - grid.box.left) / grid.columns
   return { left: grid.box.right - column * width, right: grid.box.right - (column - 1) * width }
 }
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+
+/** Les bords des cases d'un côté, dans le cadre (0 → 1) : les lignes déplacées si elles y sont, sinon à intervalles égaux. */
+export function edgesOf(count: number, cuts?: readonly number[]): number[] {
+  return [0, ...(cuts ?? Array.from({ length: count - 1 }, (_, index) => (index + 1) / count)), 1]
+}
+
+/** Index (à partir de 0, dans l'ordre de la page) de la case qui contient `t` (0–1 dans le cadre). */
+function cellIndexAt(edges: readonly number[], t: number): number {
+  const count = edges.length - 1
+  let index = 0
+  while (index < count - 1 && t >= (edges[index + 1] as number)) index++
+  return index
+}
 
 /** Déplace un coin du cadre au point donné, sans sortir de la page ni passer sous la taille minimale. */
 export function moveCorner(box: GridBox, corner: Corner, x: number, y: number): GridBox {
@@ -165,6 +208,7 @@ export function snapToLines(value: number, lines: readonly number[], tolerance: 
 /** La colonne sous une abscisse de la page (fractions 0–1) ; hors du cadre, la colonne du bord le plus proche. */
 export function columnAtX(grid: GridProposal, x: number): number {
   const { box, columns } = grid
+  if (grid.columnCuts) return columns - cellIndexAt(edgesOf(columns, grid.columnCuts), (x - box.left) / (box.right - box.left))
   const column = Math.floor((box.right - x) / ((box.right - box.left) / columns)) + 1
   return clamp(column, 1, columns)
 }
@@ -173,6 +217,11 @@ export function columnAtX(grid: GridProposal, x: number): number {
 export function cellAt(grid: GridProposal, x: number, y: number): { readonly row: number; readonly column: number } | null {
   const { box, columns, rows } = grid
   if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return null
+  if (grid.columnCuts || grid.rowCuts) {
+    const across = cellIndexAt(edgesOf(columns, grid.columnCuts), (x - box.left) / (box.right - box.left))
+    const down = cellIndexAt(edgesOf(rows, grid.rowCuts), (y - box.top) / (box.bottom - box.top))
+    return { row: rows - down, column: columns - across }
+  }
   const column = Math.floor((box.right - x) / ((box.right - box.left) / columns)) + 1
   const row = Math.floor((box.bottom - y) / ((box.bottom - box.top) / rows)) + 1
   return { row: Math.min(rows, row), column: Math.min(columns, column) }
@@ -183,6 +232,11 @@ export function toggleMark(marks: GridMarks | undefined, row: number, column: nu
   const key = markKey(row, column)
   const { [key]: previous, ...others } = marks ?? {}
   return previous === color ? others : { ...others, [key]: color }
+}
+
+/** Colore d'un coup les cases données (« rang,colonne »), quelle que soit leur couleur d'avant ; les autres cases ne changent pas. */
+export function paintMarks(marks: GridMarks | undefined, cells: readonly string[], color: string): GridMarks {
+  return { ...marks, ...Object.fromEntries(cells.map((cell) => [cell, color])) }
 }
 
 /** Efface toutes les cases colorées, ou seulement celles d'une couleur. */

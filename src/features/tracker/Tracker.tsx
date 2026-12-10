@@ -6,6 +6,7 @@ import {
   activeGrid,
   addPageGrid,
   clearGridMarks,
+  paintGridMarks,
   editWrittenProject,
   followPageGrid,
   locateSection,
@@ -35,6 +36,8 @@ import { NotesPane } from '../pdf-viewer/NotesPane'
 import { PageStrip } from '../pdf-viewer/PageStrip'
 import type { PdfEngine } from '../pdf-viewer/pdfEngine'
 import { useClips } from '../pdf-viewer/useClips'
+import { useDocumentHandle } from '../pdf-viewer/useDocumentHandle'
+import { useSimilarCells } from '../magic/useSimilarCells'
 import { useGridSetup } from '../pdf-viewer/useGridSetup'
 import { useStrokes } from '../pdf-viewer/useStrokes'
 import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
@@ -77,8 +80,6 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // Couleur qui sert à colorer les cases d'une grille du PDF (patron écrit, 🪄).
   const [paintColor, setPaintColor] = useState<string>(MARK_COLORS[0])
   // La grille qu'on colore : n'importe laquelle du patron, pas forcément la suivie (la suivie par défaut).
-  // On gribouille sur la page entière du PDF, dans la fenêtre du haut (patron écrit).
-  const [drawing, setDrawing] = useState(false)
   const [paintGridId, setPaintGridId] = useState<string | undefined>(undefined)
   const magic = useMagicEditor({
     chart: DEMO_CHART,
@@ -131,6 +132,29 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
     onRemove: (id) => change((current, at) => removePageGrid(current, id, at)),
   })
 
+  // Patron écrit : la grille du diagramme repérée sur le PDF ; le suivi y surligne le rang et la colonne.
+  const hasChart = project ? showsChart(project) : true
+  const grids = project?.pageGrids ?? []
+  const followed = project ? activeGrid(project) : undefined
+  const settingUp = gridSetup.setup !== null
+  const paintOpen = magicOpen && !hasChart && followed !== undefined
+  const shownGrid = paintOpen ? (grids.find((candidate) => candidate.id === paintGridId) ?? followed) : followed
+  // La fenêtre de la grille garde le PDF de sa grille, quel que soit celui des notes : importer ou choisir un autre PDF ne l'efface pas.
+  const zoneDocumentId = !hasChart && shownGrid && !settingUp ? shownGrid.documentId : undefined
+  // Chaque fenêtre a ses gribouillis : ceux de la grille (en haut) et ceux de l'aperçu (en bas) ne se mélangent pas.
+  const zoneInk = useStrokes({ documentId: zoneDocumentId, zone: 'zone', repository: documentRepository, revision: attachmentsRevision })
+  const sameAsNotes = zoneDocumentId !== undefined && zoneDocumentId === selectedPdfId
+  const zonePdf = useDocumentHandle({
+    documentId: sameAsNotes ? undefined : zoneDocumentId,
+    repository: documentRepository,
+    engine: pdfEngine,
+    revision: attachmentsRevision,
+  })
+  const zoneHandle = zoneDocumentId === undefined ? null : sameAsNotes ? pdf.handle : zonePdf.handle
+  const zoneStatus = sameAsNotes ? pdf.status : zonePdf.status
+  // 🪄 sur une grille du PDF : la dernière case touchée sert de modèle pour reconnaître les cases semblables (une proposition, jamais enregistrée seule).
+  const similar = useSimilarCells({ handle: zoneHandle, grid: paintOpen ? shownGrid : undefined })
+
   if (!project) {
     return (
       <section aria-label="Suivi du rang" className="tracker">
@@ -140,13 +164,9 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   }
 
   const { tracker, rowMode } = project
-  const hasChart = showsChart(project)
   // Patron écrit : où l'on en est dans sa section (le rang suivi reste un seul, sur tout le patron).
   const position = hasChart ? undefined : locateSection(project.sections ?? [], tracker.row)
   const where = position ? `rang ${position.rowInSection} sur ${position.section.rows}` : ''
-  // Patron écrit : la grille du diagramme repérée sur le PDF ; le suivi y surligne le rang et la colonne.
-  const grids = project.pageGrids ?? []
-  const followed = activeGrid(project)
   const setStitch = (stitch: number) => dispatch({ type: 'SET_COLUMN', stitch })
   // Où regarder pour suivre une grille : son PDF, sa page, pas une capture.
   const showGrid = (grid: PageGrid) => {
@@ -154,22 +174,11 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
     setPages({ ...pages, [grid.documentId]: grid.page })
     setActiveClipId(null)
   }
-  const settingUp = gridSetup.setup !== null
-  // Le conteneur de la grille suivie : seulement quand son PDF est celui qu'on regarde, et pas pendant l'ajout d'une grille.
-  const paintOpen = magicOpen && !hasChart && followed !== undefined
-  const shownGrid = paintOpen ? (grids.find((candidate) => candidate.id === paintGridId) ?? followed) : followed
-  const zoneHandle = shownGrid && pdf.handle && selectedPdfId === shownGrid.documentId && !settingUp && !drawing ? pdf.handle : null
   const anyMagicOpen = (magicOpen && hasChart) || paintOpen
   const startNewGrid = () => {
     if (notesSize === 'min') setNotesSize('small')
     setActiveClipId(null)
-    setDrawing(false)
     gridSetup.start()
-  }
-  const startDrawing = () => {
-    gridSetup.cancel()
-    setActiveClipId(null)
-    setDrawing(true)
   }
   const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
@@ -257,11 +266,7 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           adding={settingUp}
           canAdd={pdf.handle !== null}
           onAdd={startNewGrid}
-          drawing={drawing}
-          onDraw={startDrawing}
           onFollow={(id) => {
-            const grid = grids.find((candidate) => candidate.id === id)
-            if (grid) showGrid(grid)
             change((current, at) => followPageGrid(current, id, at))
           }}
           onRename={(id, name) => change((current, at) => updatePageGrid(current, id, { name }, at))}
@@ -274,12 +279,9 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onRemove={(id) => change((current, at) => removePageGrid(current, id, at))}
         />
       )}
-      {!hasChart && followed && !settingUp && !zoneHandle && (
-        <p className="grid-elsewhere">
-          La grille suivie « {followed.name} » est dans un autre PDF.{' '}
-          <button type="button" onClick={() => showGrid(followed)}>
-            L’afficher
-          </button>
+      {zoneStatus === 'error' && shownGrid && (
+        <p className="grid-elsewhere" role="alert">
+          Le PDF de la grille « {shownGrid.name} » n’a pas pu être ouvert.
         </p>
       )}
       {zoneHandle && shownGrid && (
@@ -290,8 +292,18 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           stitch={tracker.stitch}
           showRuns={project.showRunCounts}
           onStitch={setStitch}
-          strokes={ink.strokes}
-          {...(paintOpen ? { onCell: (cellRow: number, column: number) => change((current, at) => toggleGridMark(current, shownGrid.id, cellRow, column, paintColor, at)) } : {})}
+          ink={zoneInk}
+          {...(paintOpen
+            ? {
+                onCell: (cellRow: number, column: number) => {
+                  // Pendant une proposition, toucher une case l'ajoute ou la retire de la proposition ; sinon, elle se colore et devient la case modèle.
+                  if (similar.state.phase === 'proposal') return similar.toggle(cellRow, column)
+                  similar.pick(cellRow, column)
+                  change((current, at) => toggleGridMark(current, shownGrid.id, cellRow, column, paintColor, at))
+                },
+                ...(similar.state.phase === 'proposal' ? { proposal: similar.state.cells } : {}),
+              }
+            : {})}
         />
       )}
       {!anyMagicOpen && (
@@ -310,28 +322,38 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onSelect={pdf.select}
           onAdd={(file) => void pdf.addFile(file)}
           onSize={setNotesSize}
-          fill={!hasChart && !zoneHandle}
+          fill={!hasChart && (zoneDocumentId === undefined || zoneStatus === 'error')}
           {...(hasChart
             ? {}
-            : { grids: { all: grids, setup: gridSetup }, drawing, onDrawingChange: setDrawing })}
+            : { grids: { setup: gridSetup } })}
         />
       )}
       {paintOpen && shownGrid && (
         <GridPaintPanel
           grids={grids}
           gridId={shownGrid.id}
-          onGrid={(id) => {
-            const grid = grids.find((candidate) => candidate.id === id)
-            if (grid) showGrid(grid)
-            setPaintGridId(id)
-          }}
+          onGrid={setPaintGridId}
           color={paintColor}
           marks={shownGrid.marks}
           showRuns={project.showRunCounts}
           onColor={setPaintColor}
           onToggleRuns={(showRunCounts) => patch({ showRunCounts })}
           onClear={(color) => change((current, at) => clearGridMarks(current, shownGrid.id, color, at))}
+          similar={{
+            picked: similar.picked,
+            state: similar.state,
+            onFind: similar.find,
+            onTolerance: similar.setTolerance,
+            onCancel: similar.cancel,
+            onApply: () => {
+              if (similar.state.phase !== 'proposal') return
+              const { cells } = similar.state
+              change((current, at) => paintGridMarks(current, shownGrid.id, cells, paintColor, at))
+              similar.cancel()
+            },
+          }}
           onClose={() => {
+            similar.cancel()
             setPaintGridId(undefined)
             setMagicOpen(false)
           }}

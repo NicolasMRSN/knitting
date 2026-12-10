@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { GridProposal } from '../../domain/pagegrid'
+import { interiorLines, type Axis, type GridProposal } from '../../domain/pagegrid'
 import type { GridSetup, GridSetupApi } from './useGridSetup'
 
 /** Suivi : la colonne marquée dans la grille du projet (colonne 1 à droite, on avance vers la gauche). */
@@ -11,7 +11,7 @@ export interface GridTracking {
 
 interface GridBarProps {
   readonly setup: GridSetup | null
-  readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'save' | 'remove'>
+  readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'selectLine' | 'addLine' | 'removeLine' | 'save' | 'remove'>
   readonly tracking: GridTracking | null
 }
 
@@ -49,7 +49,62 @@ function Stepper({ label, value, noun, onChange }: { label: string; value: numbe
   )
 }
 
-function ManualBar({ proposal, notice, editingId, api }: { proposal: GridProposal; notice: string | null; editingId: string | null; api: GridBarProps['api'] }) {
+const AXIS_NAMES: Record<Axis, { readonly add: string; readonly addLabel: string }> = {
+  column: { add: '＋ Colonne ici', addLabel: 'Ajouter une colonne ici' },
+  row: { add: '＋ Rang ici', addLabel: 'Ajouter un rang ici' },
+}
+
+/**
+ * Les lignes de la grille, une à une (80 colonnes = trop de poignées pour un doigt) : on choisit le côté et la ligne, la poignée
+ * de la page la déplace ; on peut couper la case qui la suit en deux, ou retirer la ligne pour fusionner deux cases.
+ */
+function LineBar({ proposal, axis, line, api }: { proposal: GridProposal; axis: Axis; line: number; api: GridBarProps['api'] }) {
+  const count = interiorLines(proposal, axis)
+  return (
+    <div className="grid-lines-bar">
+      <div className="grid-axis" role="group" aria-label="Lignes à régler">
+        {(['column', 'row'] as const).map((side) => (
+          <button key={side} type="button" aria-pressed={axis === side} onClick={() => api.selectLine(side, line)}>
+            {side === 'column' ? 'Colonnes' : 'Rangs'}
+          </button>
+        ))}
+      </div>
+      <div className="grid-line-pick">
+        <button type="button" aria-label="Ligne précédente" disabled={line <= 1} onClick={() => api.selectLine(axis, line - 1)}>
+          ◀
+        </button>
+        <output aria-label="Ligne en cours">{count === 0 ? 'Aucune ligne' : `Ligne ${line} / ${count}`}</output>
+        <button type="button" aria-label="Ligne suivante" disabled={line >= count} onClick={() => api.selectLine(axis, line + 1)}>
+          ▶
+        </button>
+      </div>
+      <div className="grid-buttons">
+        <button type="button" aria-label={AXIS_NAMES[axis].addLabel} onClick={api.addLine}>
+          {AXIS_NAMES[axis].add}
+        </button>
+        <button type="button" disabled={count === 0} onClick={api.removeLine}>
+          Retirer cette ligne
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function ManualBar({
+  proposal,
+  notice,
+  editingId,
+  axis,
+  line,
+  api,
+}: {
+  proposal: GridProposal
+  notice: string | null
+  editingId: string | null
+  axis: Axis
+  line: number
+  api: GridBarProps['api']
+}) {
   const [removing, setRemoving] = useState(false)
   return (
     <>
@@ -58,6 +113,7 @@ function ManualBar({ proposal, notice, editingId, api }: { proposal: GridProposa
         <Stepper label="Colonnes" noun="colonnes" value={proposal.columns} onChange={(columns) => api.setCounts(columns, proposal.rows)} />
         <Stepper label="Rangs" noun="rangs" value={proposal.rows} onChange={(rows) => api.setCounts(proposal.columns, rows)} />
       </div>
+      <LineBar proposal={proposal} axis={axis} line={line} api={api} />
       <button type="button" className="primary" onClick={api.detectGrid}>
         <span aria-hidden="true">↻ </span>Chercher à nouveau
       </button>

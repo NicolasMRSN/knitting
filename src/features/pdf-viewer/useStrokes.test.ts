@@ -216,3 +216,40 @@ describe('useStrokes', () => {
     expect(result.current.strokes).toEqual([])
   })
 })
+
+describe('useStrokes — une zone chacune', () => {
+  const inZone = (id: string, zone: 'zone' | 'notes', createdAt: number): Stroke => ({ ...stored(id, 'd1', createdAt), zone })
+
+  it('chaque zone ne voit que ses traits ; un trait d’avant les zones est dans les notes', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.saveStroke(inZone('haut', 'zone', 1))
+    await repository.saveStroke(inZone('bas', 'notes', 2))
+    await repository.saveStroke(stored('ancien', 'd1', 3))
+    const top = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', repository }))
+    const notes = renderHook(() => useStrokes({ documentId: 'd1', repository }))
+    await waitFor(() => expect(top.result.current.strokes.map((s) => s.id)).toEqual(['haut']))
+    await waitFor(() => expect(notes.result.current.strokes.map((s) => s.id)).toEqual(['bas', 'ancien']))
+  })
+
+  it('un trait tracé dans une zone porte cette zone', async () => {
+    const repository = new MemoryDocumentRepository()
+    const top = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', repository }))
+    await act(async () => {
+      await top.result.current.add(draw())
+    })
+    expect((await repository.listStrokes('d1')).map((s) => s.zone)).toEqual(['zone'])
+  })
+
+  it('« tout effacer » et « annuler » ne touchent que les traits de la zone', async () => {
+    const repository = new MemoryDocumentRepository()
+    await repository.saveStroke(inZone('haut', 'zone', 1))
+    await repository.saveStroke(inZone('bas', 'notes', 2))
+    const top = renderHook(() => useStrokes({ documentId: 'd1', zone: 'zone', repository }))
+    await waitFor(() => expect(top.result.current.strokes).toHaveLength(1))
+    await act(() => top.result.current.clearPage(1))
+    expect(top.result.current.strokes).toEqual([])
+    expect((await repository.listStrokes('d1')).map((s) => s.id)).toEqual(['bas'])
+    await act(() => top.result.current.undo(1))
+    expect((await repository.listStrokes('d1')).map((s) => s.id)).toEqual(['bas'])
+  })
+})

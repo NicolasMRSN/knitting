@@ -10,6 +10,10 @@ import type { Region } from './clip'
 export type InkKind = 'pen' | 'highlighter'
 export type InkSize = 'fine' | 'medium' | 'thick'
 
+/** Où le trait a été tracé : la fenêtre de la grille (en haut) ou l'aperçu de la page (les notes). Chacune garde ses traits. */
+export type InkZone = 'zone' | 'notes'
+export const INK_ZONES: readonly InkZone[] = ['zone', 'notes']
+
 /** Point d'une page, en fractions de sa largeur et de sa hauteur (origine en haut à gauche). */
 export type InkPoint = Point
 
@@ -21,8 +25,12 @@ export interface Stroke {
   readonly size: InkSize
   readonly color: string
   readonly points: readonly InkPoint[]
+  /** Absente sur un trait d'avant les zones : il appartient aux notes. */
+  readonly zone?: InkZone
   readonly createdAt: number
 }
+
+export const strokeZone = (stroke: Pick<Stroke, 'zone'>): InkZone => stroke.zone ?? 'notes'
 
 /** Palette fermée : lisible sur un PDF clair, et rien à valider d'autre qu'une appartenance. */
 export const INK_COLORS = ['#26222b', '#d3334f', '#2b6cb0', '#2f7d4f', '#f2b705'] as const
@@ -76,6 +84,7 @@ export function createStroke(params: {
   size: InkSize
   color: string
   points: readonly InkPoint[]
+  zone?: InkZone
   now: number
 }): Stroke {
   if (params.id === '' || params.documentId === '') {
@@ -100,6 +109,7 @@ export function createStroke(params: {
     size: params.size,
     color: params.color,
     points: capped(thin(inPage(first), rest.map(inPage))),
+    zone: params.zone ?? 'notes',
     createdAt: params.now,
   }
 }

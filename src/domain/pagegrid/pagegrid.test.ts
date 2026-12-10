@@ -15,6 +15,7 @@ import {
   nextGridName,
   markRuns,
   MARK_COLORS,
+  paintMarks,
   MAX_GRID_SIDE,
   MIN_BOX_SIDE,
   moveCorner,
@@ -262,5 +263,17 @@ describe('snapToLines', () => {
   })
   it('choisit le plus proche de deux filets à portée', () => {
     expect(snapToLines(0.34, [0.3, 0.36], 0.1)).toBe(0.36)
+  })
+})
+
+describe('paintMarks', () => {
+  it('colore toutes les cases données, remplace une autre couleur, garde le reste', () => {
+    const marks = { '1,1': green as string, '5,5': green as string }
+    expect(paintMarks(marks, ['1,1', '2,3'], orange as string)).toEqual({ '1,1': orange, '2,3': orange, '5,5': green })
+  })
+
+  it('part d’une grille sans case colorée, et ne change rien sans case', () => {
+    expect(paintMarks(undefined, ['1,2'], orange as string)).toEqual({ '1,2': orange })
+    expect(paintMarks({ '1,1': orange as string }, [], green as string)).toEqual({ '1,1': orange })
   })
 })

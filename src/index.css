@@ -193,7 +193,12 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-frame { fill: rgba(47, 125, 79, .08); stroke: #2f7d4f; stroke-width: 2.5; }
 .grid-overlay[data-mode='manual'] .grid-lines path { stroke: #d9663f; }
 .grid-overlay[data-mode='manual'] .grid-frame { fill: rgba(217, 102, 63, .08); stroke: #d9663f; }
+/* La ligne qu'on règle : plus épaisse, d'une autre couleur que les filets, avec sa poignée bleue. */
+.grid-line-selected { stroke: #3a78c2; stroke-width: 4; }
+.grid-line-handle::after { background: #3a78c2; }
 .grid-band { fill: #f2b705; opacity: .38; }
+/* Cases proposées par la reconnaissance : bord plein et fond vif, jamais confondues avec une case déjà colorée. */
+.grid-proposal { fill: rgba(255, 106, 0, .55); stroke: #b8430a; stroke-width: 2; }
 .grid-column { stroke: #d9663f; stroke-width: 3; }
 /* Les poignées gardent 44 px à l'écran quel que soit le zoom de la page (--page-scale). */
 .grid-handle { position: absolute; width: calc(44px / var(--page-scale, 1)); height: calc(44px / var(--page-scale, 1)); transform: translate(-50%, -50%); border-radius: 50%; border: 0; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; }
@@ -216,6 +221,21 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-step { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 2px 6px; }
 .grid-step > label { grid-column: 1 / -1; text-align: center; font-size: .75rem; font-weight: 600; color: #5b5466; }
 .grid-step output { min-width: 34px; text-align: center; font-weight: 700; }
+.grid-lines-bar { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.grid-axis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.grid-axis button[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.grid-line-pick { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; }
+.magic-similar { display: grid; gap: 6px; }
+.magic-similar button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.magic-similar button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.magic-similar button:disabled { opacity: .4; }
+.magic-similar-buttons { display: flex; gap: 6px; }
+.magic-similar-buttons button { flex: 1; }
+.magic-found { margin: 0; }
+.magic-tolerance { display: grid; gap: 2px; font-size: .75rem; font-weight: 600; color: #5b5466; }
+.magic-tolerance-ends { display: flex; justify-content: space-between; }
+.magic-tolerance input[type='range'] { width: 100%; min-height: 44px; }
+.grid-line-pick output { text-align: center; font-weight: 700; font-size: .9rem; }
 .grid-bar-track { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
 .grid-bar-track output { font-weight: 700; font-size: .9rem; }
 .grid-step input[type='number'] { width: 100%; min-width: 0; height: 44px; text-align: center; font: inherit; font-weight: 700; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); -moz-appearance: textfield; }
@@ -235,12 +255,16 @@ input::placeholder { color: #645d6e; opacity: 1; }
 
 /* Conteneur de la grille suivie : la zone du PDF, zoomable, à hauteur fixe ; les notes restent dessous (règle 8). */
 .grid-zone { flex: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.grid-zone-draw { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, .92); font-size: 1.15rem; padding: 0; cursor: pointer; }
 .grid-zone-view { position: relative; display: flex; height: clamp(190px, 30vh, 300px); }
 .grid-mark { opacity: .55; }
 .grid-run, .grid-row-number, .grid-column-number { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; font-weight: 800; color: #1f1a24; }
-.grid-run { font-size: calc(14px / var(--page-scale, 1)); text-shadow: 0 0 calc(3px / var(--page-scale, 1)) #fff; }
+/* Le chiffre d'une suite suit la taille de la case, pas celle de l'écran : il tient dans sa case (hauteur d'un rang) et
+   dans la largeur de la suite, quelle que soit la taille de l'image de la grille. */
+.grid-run { container-type: size; text-shadow: 0 0 calc(2px / var(--page-scale, 1)) #fff; }
+.grid-run > span { font-size: min(62cqh, calc(78cqw / var(--digits, 1))); line-height: 1; }
 .grid-row-number, .grid-column-number { font-size: calc(11px / var(--page-scale, 1)); color: #5b5466; }
-.grid-row-number { transform: translate(0, -50%); padding-right: calc(8px / var(--page-scale, 1)); }
+.grid-row-number { transform: translate(0, -50%); padding-right: calc(10px / var(--page-scale, 1)); white-space: nowrap; }
 .grid-column-number { transform: translate(-50%, 0); padding-bottom: calc(4px / var(--page-scale, 1)); }
 .grid-paint .magic-close { width: auto; min-width: 44px; height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 700; }
 .grid-paint .magic-numbers { align-items: flex-start; }

@@ -13,9 +13,6 @@ interface GridChipsProps {
   /** Il faut un PDF ouvert pour poser une grille. */
   readonly canAdd: boolean
   readonly onAdd: () => void
-  /** On dessine sur la page entière du PDF (la fenêtre du haut). */
-  readonly drawing: boolean
-  readonly onDraw: () => void
   readonly onFollow: (id: string) => void
   readonly onRename: (id: string, name: string) => void
   readonly onEdit: (id: string) => void
@@ -81,10 +78,10 @@ function GridSheet({ grid, followed, onFollow, onRename, onEdit, onRemove, onClo
 
 /**
  * Le bandeau des grilles du patron, au-dessus du conteneur : une pastille par grille (la suivie est signalée),
- * « ＋ Grille » pour en poser une autre (le seul endroit où l'on en ajoute), « ✏️ Dessiner » pour gribouiller sur la page
- * entière. Toucher une pastille ouvre sa fiche.
+ * « ＋ Grille » pour en poser une autre (le seul endroit où l'on en ajoute). Toucher une autre grille la suit tout de suite (sans confirmation) ; toucher la grille suivie ouvre sa fiche
+ * (renommer, régler le cadre, retirer).
  */
-export function GridChips({ grids, activeId, adding, canAdd, onAdd, drawing, onDraw, onFollow, onRename, onEdit, onRemove }: GridChipsProps) {
+export function GridChips({ grids, activeId, adding, canAdd, onAdd, onFollow, onRename, onEdit, onRemove }: GridChipsProps) {
   const [openId, setOpenId] = useState<string | null>(null)
   const open = grids.find((grid) => grid.id === openId)
   const close = () => setOpenId(null)
@@ -98,8 +95,8 @@ export function GridChips({ grids, activeId, adding, canAdd, onAdd, drawing, onD
             type="button"
             className="chip"
             aria-pressed={!adding && grid.id === activeId}
-            disabled={adding || drawing}
-            onClick={() => setOpenId(grid.id)}
+            disabled={adding}
+            onClick={() => (grid.id === activeId ? setOpenId(grid.id) : onFollow(grid.id))}
           >
             {grid.id === activeId ? `${grid.name} · suivie` : grid.name}
           </button>
@@ -109,13 +106,10 @@ export function GridChips({ grids, activeId, adding, canAdd, onAdd, drawing, onD
             Nouvelle grille
           </button>
         ) : (
-          <button type="button" className="chip" aria-label="Ajouter une grille" disabled={!canAdd || drawing} onClick={onAdd}>
+          <button type="button" className="chip" aria-label="Ajouter une grille" disabled={!canAdd} onClick={onAdd}>
             <span aria-hidden="true">＋ Grille</span>
           </button>
         )}
-        <button type="button" className="chip" aria-label="Dessiner sur le PDF" aria-pressed={drawing} disabled={!canAdd || adding || drawing} onClick={onDraw}>
-          <span aria-hidden="true">✏️ Dessiner</span>
-        </button>
       </div>
       {open && (
         <GridSheet

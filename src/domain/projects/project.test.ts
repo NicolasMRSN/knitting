@@ -13,6 +13,7 @@ import {
   removePageGrid,
   setReading,
   showsChart,
+  paintGridMarks,
   toggleGridMark,
   touchProject,
   updatePageGrid,
@@ -302,6 +303,21 @@ describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
     })
   })
 
+  describe('paintGridMarks', () => {
+    it('colore d’un coup les cases proposées, sans toucher aux autres', () => {
+      const colored = toggleGridMark(two(), 'a', 1, 1, orange as string, 4000)
+      const painted = paintGridMarks(colored, 'a', ['2,2', '3,4'], orange as string, 5000)
+      expect(painted.pageGrids?.[0]?.marks).toEqual({ '1,1': orange, '2,2': orange, '3,4': orange })
+      expect(painted.updatedAt).toBe(5000)
+    })
+
+    it('refuse une case hors grille, une grille inconnue ou une couleur hors palette', () => {
+      expect(() => paintGridMarks(two(), 'a', ['99,1'], orange as string, 5000)).toThrow(RangeError)
+      expect(() => paintGridMarks(two(), 'zzz', ['1,1'], orange as string, 5000)).toThrow(RangeError)
+      expect(() => paintGridMarks(two(), 'a', ['1,1'], 'rouge', 5000)).toThrow(RangeError)
+    })
+  })
+
   describe('updatePageGrid', () => {
     it('renomme une grille', () => {
       const renamed = updatePageGrid(two(), 'b', { name: '  Talon ' }, 5000)
@@ -324,6 +340,21 @@ describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
       const kept = toggleGridMark(colored, 'a', 1, 1, orange as string, 4500)
       const smaller = updatePageGrid(kept, 'a', { columns: 5, rows: 4 }, 5000)
       expect(smaller.pageGrids?.[0]?.marks).toEqual({ '1,1': orange })
+    })
+
+    it('retient des lignes déplacées, les garde en renommant, et les oublie quand la forme est refaite sans elles', () => {
+      const shaped = updatePageGrid(two(), 'a', { box: two().pageGrids?.[0]?.box as never, columns: 10, rows: 8, columnCuts: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((cut) => cut * 0.99) }, 5000)
+      expect(shaped.pageGrids?.[0]?.columnCuts).toHaveLength(9)
+      const renamed = updatePageGrid(shaped, 'a', { name: 'Talon' }, 6000)
+      expect(renamed.pageGrids?.[0]?.columnCuts).toHaveLength(9)
+      const reshaped = updatePageGrid(renamed, 'a', { box: renamed.pageGrids?.[0]?.box as never, columns: 10, rows: 8 }, 7000)
+      expect(reshaped.pageGrids?.[0]).not.toHaveProperty('columnCuts')
+    })
+
+    it('prend les cases colorées remises par la correction (une colonne ajoutée ou retirée les décale)', () => {
+      const colored = toggleGridMark(two(), 'a', 1, 1, orange as string, 4000)
+      const shifted = updatePageGrid(colored, 'a', { columns: 11, marks: { '1,2': orange as string } }, 5000)
+      expect(shifted.pageGrids?.[0]?.marks).toEqual({ '1,2': orange })
     })
 
     it('rend le même projet quand rien ne change, et refuse une grille inconnue', () => {

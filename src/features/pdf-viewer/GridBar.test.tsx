@@ -8,7 +8,7 @@ import type { GridSetup, GridSetupApi } from './useGridSetup'
 const proposal = { box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 }, columns: 10, rows: 8 }
 
 function setup(state: GridSetup | null, tracking: { column: number; columns: number; onColumn: (column: number) => void } | null = null) {
-  const api = { cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() } satisfies Partial<GridSetupApi>
+  const api = { cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), selectLine: vi.fn(), addLine: vi.fn(), removeLine: vi.fn(), save: vi.fn(), remove: vi.fn() } satisfies Partial<GridSetupApi>
   const user = userEvent.setup()
   render(<GridBar setup={state} api={api} tracking={tracking} />)
   return { user, api }
@@ -16,7 +16,7 @@ function setup(state: GridSetup | null, tracking: { column: number; columns: num
 
 describe('<GridBar />', () => {
   it('ne montre rien quand il n’y a ni ajout ni grille à suivre', () => {
-    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), save: vi.fn(), remove: vi.fn() }} tracking={null} />)
+    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), selectLine: vi.fn(), addLine: vi.fn(), removeLine: vi.fn(), save: vi.fn(), remove: vi.fn() }} tracking={null} />)
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -27,7 +27,7 @@ describe('<GridBar />', () => {
     expect(api.cancel).toHaveBeenCalledOnce()
   })
 
-  const back = { phase: 'manual', proposal, notice: null, editingId: null, lines: { vertical: [], horizontal: [] } } as const
+  const back = { phase: 'manual', proposal, notice: null, editingId: null, lines: { vertical: [], horizontal: [] }, axis: 'column', line: 1 } as const
 
   it('au réglage : un bouton pour chercher de nouveau la grille, et on peut enregistrer sans', async () => {
     const { user, api } = setup(back)
@@ -84,13 +84,13 @@ describe('<GridBar />', () => {
   })
 
   it('dit pourquoi on règle à la main, et ne propose de retirer que la grille déjà enregistrée', () => {
-    setup({ phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: 'Aucune grille trouvée : placez le cadre à la main.', editingId: null, lines: { vertical: [], horizontal: [] } })
+    setup({ phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: 'Aucune grille trouvée : placez le cadre à la main.', editingId: null, lines: { vertical: [], horizontal: [] }, axis: 'column', line: 1 })
     expect(screen.getByText(/Aucune grille trouvée/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retirer la grille' })).not.toBeInTheDocument()
   })
 
   it('retire la grille enregistrée en deux appuis', async () => {
-    const { user, api } = setup({ phase: 'manual', proposal, notice: null, editingId: 'g1', lines: { vertical: [], horizontal: [] } })
+    const { user, api } = setup({ phase: 'manual', proposal, notice: null, editingId: 'g1', lines: { vertical: [], horizontal: [] }, axis: 'column', line: 1 })
     await user.click(screen.getByRole('button', { name: 'Retirer la grille' }))
     expect(api.remove).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer la grille' }))
@@ -105,5 +105,53 @@ describe('<GridBar />', () => {
     expect(onColumn).toHaveBeenLastCalledWith(5)
     await user.click(screen.getByRole('button', { name: 'Colonne précédente (vers la droite)' }))
     expect(onColumn).toHaveBeenLastCalledWith(3)
+  })
+
+  describe('les lignes une à une', () => {
+    it('dit quelle ligne on règle, et passe à la suivante ou à la précédente', async () => {
+      const { user, api } = setup({ ...back, line: 4 })
+      expect(screen.getByRole('status', { name: 'Ligne en cours' })).toHaveTextContent('Ligne 4 / 9')
+      await user.click(screen.getByRole('button', { name: 'Ligne suivante' }))
+      expect(api.selectLine).toHaveBeenLastCalledWith('column', 5)
+      await user.click(screen.getByRole('button', { name: 'Ligne précédente' }))
+      expect(api.selectLine).toHaveBeenLastCalledWith('column', 3)
+    })
+
+    it('passe des lignes de colonnes aux lignes de rangs', async () => {
+      const { user, api } = setup({ ...back, line: 4 })
+      expect(screen.getByRole('button', { name: 'Colonnes' })).toHaveAttribute('aria-pressed', 'true')
+      await user.click(screen.getByRole('button', { name: 'Rangs' }))
+      expect(api.selectLine).toHaveBeenLastCalledWith('row', 4)
+    })
+
+    it('côté rangs : ligne x / 7, et le bouton coupe un rang', async () => {
+      const { user, api } = setup({ ...back, axis: 'row', line: 2 })
+      expect(screen.getByRole('status', { name: 'Ligne en cours' })).toHaveTextContent('Ligne 2 / 7')
+      expect(screen.getByRole('button', { name: 'Rangs' })).toHaveAttribute('aria-pressed', 'true')
+      await user.click(screen.getByRole('button', { name: 'Ajouter un rang ici' }))
+      expect(api.addLine).toHaveBeenCalledOnce()
+    })
+
+    it('coupe une colonne en deux ou fusionne deux colonnes', async () => {
+      const { user, api } = setup(back)
+      await user.click(screen.getByRole('button', { name: 'Ajouter une colonne ici' }))
+      expect(api.addLine).toHaveBeenCalledOnce()
+      await user.click(screen.getByRole('button', { name: 'Retirer cette ligne' }))
+      expect(api.removeLine).toHaveBeenCalledOnce()
+    })
+
+    it('aux deux bouts, ne sort pas des lignes', () => {
+      setup({ ...back, line: 1 })
+      expect(screen.getByRole('button', { name: 'Ligne précédente' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Ligne suivante' })).toBeEnabled()
+    })
+
+    it('sans ligne entre les cases : rien à déplacer ou à retirer, mais on peut encore couper', () => {
+      setup({ ...back, proposal: { ...proposal, columns: 1 }, line: 0 })
+      expect(screen.getByRole('status', { name: 'Ligne en cours' })).toHaveTextContent('Aucune ligne')
+      expect(screen.getByRole('button', { name: 'Ligne suivante' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Retirer cette ligne' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Ajouter une colonne ici' })).toBeEnabled()
+    })
   })
 })

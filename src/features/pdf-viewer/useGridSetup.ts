@@ -1,5 +1,17 @@
 import { useRef, useState } from 'react'
-import { clampCount, DEFAULT_PROPOSAL, type GridProposal, type PageGrid, type PageLines } from '../../domain/pagegrid'
+import {
+  addLine as addGridLine,
+  clampCount,
+  DEFAULT_PROPOSAL,
+  interiorLines,
+  moveLine as moveGridLine,
+  removeLine as removeGridLine,
+  type Axis,
+  type GridMarks,
+  type GridProposal,
+  type PageGrid,
+  type PageLines,
+} from '../../domain/pagegrid'
 import type { PdfDocumentHandle } from './pdfEngine'
 import { proposeGrid } from './proposeGrid'
 
@@ -8,6 +20,23 @@ const FOUND = 'Grille trouvée automatiquement : ajustez les coins au doigt si b
 const ANALYSIS_FAILED = 'Impossible d’analyser la page : placez le cadre à la main.'
 
 const NO_LINES: PageLines = { vertical: [], horizontal: [] }
+
+/** Une ligne qui existe : de 1 à N − 1, ou 0 quand le côté n'a qu'une case. */
+const fitLine = (proposal: GridProposal, axis: Axis, line: number): number => {
+  const inside = interiorLines(proposal, axis)
+  return inside === 0 ? 0 : Math.min(inside, Math.max(1, Math.round(line)))
+}
+
+const manualAt = (proposal: GridProposal, rest: Omit<ManualSetup, 'phase' | 'proposal' | 'axis' | 'line'>): ManualSetup => ({
+  phase: 'manual',
+  proposal,
+  ...rest,
+  axis: 'column',
+  line: fitLine(proposal, 'column', 1),
+})
+
+/** Ce que le réglage rend : la forme de la grille (avec ses lignes déplacées) et, pour une grille réglée, ses cases colorées. */
+export type GridChange = GridProposal & { readonly marks?: GridMarks }
 
 /**
  * Le réglage : le cadre (à ajuster aux coins), les colonnes et les rangs. `editingId` : on règle une grille déjà
@@ -19,6 +48,11 @@ export interface ManualSetup {
   readonly notice: string | null
   readonly editingId: string | null
   readonly lines: PageLines
+  /** Cases colorées de la grille qu'on règle : elles suivent les lignes ajoutées ou retirées. */
+  readonly marks?: GridMarks
+  /** La ligne qu'on déplace : côté (colonnes ou rangs) et numéro de 1 à N − 1 (dans l'ordre de la page), 0 quand il n'y en a pas. */
+  readonly axis: Axis
+  readonly line: number
 }
 
 /** Où en est l'ajout ou le réglage d'une grille : on règle (la recherche a déjà proposé un cadre), ou on cherche. */
@@ -33,7 +67,7 @@ interface Options {
   /** Page regardée : une nouvelle grille se rattache à elle. */
   readonly page: number
   readonly onCreate: (grid: NewGrid) => void
-  readonly onUpdate: (id: string, change: GridProposal) => void
+  readonly onUpdate: (id: string, change: GridChange) => void
   readonly onRemove: (id: string) => void
   /** La détection ; injectable pour les tests. */
   readonly detect?: typeof proposeGrid | undefined
@@ -51,6 +85,14 @@ export interface GridSetupApi {
   readonly detectGrid: () => void
   readonly update: (proposal: GridProposal) => void
   readonly setCounts: (columns: number, rows: number) => void
+  /** Choisit la ligne à déplacer (côté et numéro) ; hors bornes, on reste dans la grille. */
+  readonly selectLine: (axis: Axis, line: number) => void
+  /** Pose la ligne choisie au point donné (fraction de la page). */
+  readonly moveLine: (value: number) => void
+  /** Coupe en deux la case qui suit la ligne choisie ; la nouvelle ligne devient la ligne choisie. */
+  readonly addLine: () => void
+  /** Retire la ligne choisie : les deux cases qu'elle séparait n'en font plus qu'une. */
+  readonly removeLine: () => void
   readonly save: () => void
   /** Retire la grille qu'on règle. */
   readonly remove: () => void
@@ -82,14 +124,15 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
 
   const start = () => {
     if (!handle || documentId === undefined) return
-    const first: ManualSetup = { phase: 'manual', proposal: DEFAULT_PROPOSAL, notice: null, editingId: null, lines: NO_LINES }
+    const first = manualAt(DEFAULT_PROPOSAL, { notice: null, editingId: null, lines: NO_LINES })
     begin({ documentId, page }, first)
     search(first)
   }
 
   const edit = (grid: PageGrid) => {
-    const { box, columns, rows } = grid
-    begin({ documentId: grid.documentId, page: grid.page }, { phase: 'manual', proposal: { box, columns, rows }, notice: null, editingId: grid.id, lines: NO_LINES })
+    const { box, columns, rows, columnCuts, rowCuts, marks } = grid
+    const proposal: GridProposal = { box, columns, rows, ...(columnCuts ? { columnCuts } : {}), ...(rowCuts ? { rowCuts } : {}) }
+    begin({ documentId: grid.documentId, page: grid.page }, manualAt(proposal, { notice: null, editingId: grid.id, lines: NO_LINES, ...(marks ? { marks } : {}) }))
   }
 
   const cancel = () => {
@@ -106,7 +149,8 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
       (found) => {
         if (mine !== run.current) return
         const lines = found.lines
-        show(found.proposal ? { ...back, proposal: found.proposal, lines, notice: FOUND } : { ...back, lines, notice: NOTHING_FOUND })
+        const kept = { editingId: back.editingId, ...(back.marks ? { marks: back.marks } : {}) }
+        show(found.proposal ? manualAt(found.proposal, { ...kept, lines, notice: FOUND }) : { ...back, lines, notice: NOTHING_FOUND })
       },
       () => {
         if (mine === run.current) show({ ...back, notice: ANALYSIS_FAILED })
@@ -122,13 +166,43 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     if (setup?.phase === 'manual') show({ ...setup, proposal })
   }
 
+  /** Changer le nombre de colonnes ou de rangs refait les lignes d'équerre ; les cases colorées hors grille sont oubliées à l'enregistrement. */
   const setCounts = (columns: number, rows: number) => {
-    if (setup?.phase === 'manual') update({ ...setup.proposal, columns: clampCount(columns), rows: clampCount(rows) })
+    if (setup?.phase !== 'manual') return
+    const { columnCuts, rowCuts, ...even } = setup.proposal
+    void columnCuts
+    void rowCuts
+    const proposal = { ...even, columns: clampCount(columns), rows: clampCount(rows) }
+    show({ ...setup, proposal, line: fitLine(proposal, setup.axis, setup.line) })
+  }
+
+  const selectLine = (axis: Axis, line: number) => {
+    if (setup?.phase !== 'manual') return
+    show({ ...setup, axis, line: fitLine(setup.proposal, axis, line) })
+  }
+
+  /** Applique un changement de lignes à la forme et aux cases colorées qui l'accompagnent, puis choisit la ligne `line`. */
+  const reshape = (change: (shape: GridProposal & { marks?: GridMarks }) => GridProposal & { marks?: GridMarks }, line: number) => {
+    if (setup?.phase !== 'manual') return
+    const { marks, ...proposal } = change({ ...setup.proposal, ...(setup.marks ? { marks: setup.marks } : {}) })
+    show({ ...setup, proposal, ...(marks ? { marks } : {}), line: fitLine(proposal, setup.axis, line) })
+  }
+
+  const moveLine = (value: number) => {
+    if (setup?.phase === 'manual') reshape((shape) => moveGridLine(shape, setup.axis, setup.line, value), setup.line)
+  }
+
+  const addLine = () => {
+    if (setup?.phase === 'manual') reshape((shape) => addGridLine(shape, setup.axis, setup.line), setup.line + 1)
+  }
+
+  const removeLine = () => {
+    if (setup?.phase === 'manual') reshape((shape) => removeGridLine(shape, setup.axis, setup.line), setup.line)
   }
 
   const save = () => {
     if (!state || setup?.phase !== 'manual') return
-    if (setup.editingId !== null) onUpdate(setup.editingId, setup.proposal)
+    if (setup.editingId !== null) onUpdate(setup.editingId, { ...setup.proposal, ...(setup.marks ? { marks: setup.marks } : {}) })
     else onCreate({ documentId: state.documentId, page: state.page, ...setup.proposal })
     show(null)
   }
@@ -139,5 +213,5 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     show(null)
   }
 
-  return { setup, start, edit, cancel, detectGrid, update, setCounts, save, remove }
+  return { setup, start, edit, cancel, detectGrid, update, setCounts, selectLine, moveLine, addLine, removeLine, save, remove }
 }

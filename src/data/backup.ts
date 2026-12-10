@@ -94,6 +94,9 @@ const pageGridSchema = z
     name: z.string(),
     startRow: z.int(),
     marks: z.record(z.string(), z.string()).exactOptional(),
+    // Lignes déplacées : leur validité (nombre, ordre, dans le cadre) est celle du domaine.
+    columnCuts: z.array(z.number()).exactOptional(),
+    rowCuts: z.array(z.number()).exactOptional(),
   })
   .refine(validPageGrid, { message: 'la grille du PDF est invalide' })
 /** Avant les grilles multiples : une seule grille, sans nom ni rang de départ (sauvegardes v1 à v3). */
@@ -180,6 +183,7 @@ const strokeSchema = z.object({
   size: z.enum(['fine', 'medium', 'thick']),
   color: z.enum(INK_COLORS),
   points: z.array(z.object({ x: z.number(), y: z.number() })).min(1).max(MAX_STROKE_POINTS),
+  zone: z.enum(['zone', 'notes']).exactOptional(),
   createdAt: z.number(),
 })
 

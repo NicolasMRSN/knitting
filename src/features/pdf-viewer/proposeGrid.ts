@@ -1,5 +1,6 @@
 import type { GrayImage, PageDetection } from '../../domain/pagegrid'
 import { detectInWorker } from '../../workers/detectInWorker'
+import { renderPageImage } from './pageImage'
 import type { PdfDocumentHandle } from './pdfEngine'
 
 /** Rien trouvé : pas de proposition, pas de filet. */
@@ -23,12 +24,9 @@ export async function proposeGrid(
   page: number,
   detect: (image: GrayImage) => Promise<PageDetection> = detectInWorker,
 ): Promise<PageDetection> {
-  const size = await handle.pageSize(page)
-  const canvas = document.createElement('canvas')
-  await handle.render(page, DETECTION_WIDTH_PX / size.width, canvas).done
-  const context = canvas.getContext('2d')
-  if (!context) return NOTHING
-  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const image = await renderPageImage(handle, page, DETECTION_WIDTH_PX)
+  if (!image) return NOTHING
+  const { data, width, height } = image
   const gray = new Uint8Array(width * height)
   for (let pixel = 0; pixel < gray.length; pixel++) {
     const at = pixel * 4

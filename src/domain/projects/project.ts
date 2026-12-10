@@ -5,7 +5,7 @@
  */
 import type { MagicMarker, Overrides } from '../charts'
 import { createTracker, type TrackerState } from '../counters'
-import { clearMarks, createPageGrid, pruneMarks, toggleMark, type PageGrid } from '../pagegrid'
+import { clearMarks, createPageGrid, paintMarks, pruneMarks, toggleMark, type PageGrid } from '../pagegrid'
 import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
@@ -154,7 +154,7 @@ export function editWrittenProject(
 // ─── Grilles repérées sur le PDF (patron écrit) ────────────────────────────────────────────────
 
 /** Ce qu'on peut changer d'une grille déjà repérée ; l'identité, le rang de départ et les cases colorées ont leurs propres opérations. */
-export type GridPatch = Partial<Pick<PageGrid, 'name' | 'documentId' | 'page' | 'box' | 'columns' | 'rows'>>
+export type GridPatch = Partial<Pick<PageGrid, 'name' | 'documentId' | 'page' | 'box' | 'columns' | 'rows' | 'columnCuts' | 'rowCuts' | 'marks'>>
 
 /** Un projet enregistré avant les grilles multiples : une seule grille, sans nom ni rang de départ. */
 export type LegacyProject = Project & {
@@ -230,8 +230,11 @@ export function addPageGrid(project: Project, grid: PageGrid, now: number): Proj
 export function updatePageGrid(project: Project, gridId: string, patch: GridPatch, now: number): Project {
   requireWritten(project)
   const grid = findGrid(project, gridId)
-  const merged = { ...grid, ...patch }
-  return replaceGrid(project, createPageGrid({ ...merged, marks: pruneMarks(grid.marks, merged.columns, merged.rows) }), now)
+  const { columnCuts: oldColumnCuts, rowCuts: oldRowCuts, ...bare } = grid
+  // Refaire la forme (cadre, colonnes, rangs) dit aussi quelles lignes sont déplacées : sans elles, la grille redevient régulière.
+  const reshaped = 'box' in patch || 'columns' in patch || 'rows' in patch
+  const merged = { ...bare, ...(reshaped ? {} : { columnCuts: oldColumnCuts, rowCuts: oldRowCuts }), ...patch }
+  return replaceGrid(project, createPageGrid({ ...merged, marks: pruneMarks(patch.marks ?? grid.marks, merged.columns, merged.rows) }), now)
 }
 
 /** Retire une grille. Si c'était la suivie, la première restante prend le relais ; sans grille, une seule colonne comme avant. */
@@ -263,6 +266,13 @@ export function toggleGridMark(
   requireWritten(project)
   const grid = findGrid(project, gridId)
   return replaceGrid(project, createPageGrid({ ...grid, marks: toggleMark(grid.marks, row, column, color) }), now)
+}
+
+/** Colore d'un coup les cases données d'une grille (une proposition validée). Refuse une case hors grille ou une couleur hors palette. */
+export function paintGridMarks(project: Project, gridId: string, cells: readonly string[], color: string, now: number): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  return replaceGrid(project, createPageGrid({ ...grid, marks: paintMarks(grid.marks, cells, color) }), now)
 }
 
 /** Efface toutes les cases colorées d'une grille, ou seulement celles d'une couleur. */

@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createStroke,
   lastStroke,
   type DocumentRepository,
   type InkKind,
+  strokeZone,
   type InkPoint,
   type InkSize,
+  type InkZone,
   type Stroke,
 } from '../../domain/documents'
 
@@ -18,6 +20,8 @@ const NONE: readonly Stroke[] = []
 
 interface UseStrokesOptions {
   readonly documentId: string | undefined
+  /** La zone dont on tient les traits : chacune ne voit, ne trace et n'efface que les siens. Les notes par défaut. */
+  readonly zone?: InkZone
   readonly repository: DocumentRepository
   /** Change quand les traits du dépôt ont été modifiés ailleurs (importation d'une sauvegarde) : on les relit. */
   readonly revision?: number
@@ -57,7 +61,7 @@ function merge(stored: readonly Stroke[], current: readonly Stroke[]): readonly 
  * jamais l'état de l'utilisateur). Un trait apparaît sans attendre le stockage, mais n'y reste pas
  * s'il n'a pas pu être gardé ; un effacement refusé laisse le trait à l'écran.
  */
-export function useStrokes({ documentId, repository, revision = 0 }: UseStrokesOptions): PatternInk {
+export function useStrokes({ documentId, zone = 'notes', repository, revision = 0 }: UseStrokesOptions): PatternInk {
   const [loaded, setLoaded] = useState<{ readonly documentId: string; readonly strokes: readonly Stroke[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Le document affiché maintenant : une écriture lancée pour le précédent ne doit pas toucher à la liste du suivant.
@@ -67,7 +71,8 @@ export function useStrokes({ documentId, repository, revision = 0 }: UseStrokesO
   }, [documentId])
 
   // Jamais les traits du document précédent pendant que ceux du suivant se chargent.
-  const strokes = loaded !== null && loaded.documentId === documentId ? loaded.strokes : NONE
+  const allStrokes = loaded !== null && loaded.documentId === documentId ? loaded.strokes : NONE
+  const strokes = useMemo(() => allStrokes.filter((stroke) => strokeZone(stroke) === zone), [allStrokes, zone])
 
   useEffect(() => {
     if (documentId === undefined) return
@@ -104,7 +109,7 @@ export function useStrokes({ documentId, repository, revision = 0 }: UseStrokesO
     if (documentId === undefined) return undefined
     let stroke: Stroke
     try {
-      stroke = createStroke({ ...draft, id: crypto.randomUUID(), documentId, now: Date.now() })
+      stroke = createStroke({ ...draft, id: crypto.randomUUID(), documentId, zone, now: Date.now() })
     } catch {
       setError(INVALID_STROKE)
       return undefined
@@ -138,13 +143,16 @@ export function useStrokes({ documentId, repository, revision = 0 }: UseStrokesO
 
   const clearPage = async (page: number): Promise<void> => {
     if (documentId === undefined) return
+    const doomed = strokes.filter((stroke) => stroke.page === page)
     try {
-      await repository.clearPage(documentId, page)
+      for (const stroke of doomed) await repository.removeStroke(stroke.id)
     } catch {
+      // Ceux déjà retirés du stockage le sont aussi à l'écran : rien ne s'affiche sans être gardé.
       return setError(NOT_UPDATED)
     }
     setError(null)
-    commit((previous) => previous.filter((stroke) => stroke.page !== page))
+    const gone = new Set(doomed.map((stroke) => stroke.id))
+    commit((previous) => previous.filter((stroke) => !gone.has(stroke.id)))
   }
 
   return { strokes, error, add, remove, undo, clearPage }

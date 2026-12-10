@@ -65,3 +65,38 @@ test('plusieurs grilles sur un PDF, des cases colorées une à une, un patron sa
   await page.getByRole('button', { name: 'Terminer' }).click()
   await expect(page.getByRole('region', { name: 'Notes et page du PDF' })).toBeVisible()
 })
+
+test('règle une ligne de la grille proposée, puis reconnaît les cases semblables avant de les colorer', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Mes projets' }).click()
+  await page.getByRole('button', { name: 'Nouveau projet' }).click()
+  await page.getByLabel('Nom du projet').fill('Lignes et cases')
+  await page
+    .locator('.new-project input[type="file"]')
+    .setInputFiles({ name: 'diagramme.pdf', mimeType: 'application/pdf', buffer: makePdf(1, { columns: 8, rows: 6 }) })
+  await page.getByRole('button', { name: 'Créer le projet' }).click()
+  await expect(page.getByRole('img', { name: 'Page 1 sur 1 de diagramme' })).toBeVisible()
+
+  // La proposition est de 8 colonnes : on coupe une case en deux, une ligne de plus, puis on valide.
+  await page.getByRole('button', { name: 'Ajouter une grille', exact: true }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue('8', { timeout: 20_000 })
+  await expect(page.getByRole('status', { name: 'Ligne en cours' })).toHaveText('Ligne 1 / 7')
+  await page.getByRole('button', { name: 'Ajouter une colonne ici' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue('9')
+  await expect(page.getByRole('button', { name: 'Ligne 2 des colonnes' })).toBeVisible()
+  await page.getByRole('button', { name: 'Utiliser cette grille' }).click()
+  await expect(page.getByRole('status', { name: 'Colonne en cours' })).toHaveText('Colonne 1 / 9')
+
+  // 🪄 : toucher une case, chercher les semblables : une proposition à valider, rien n'est coloré avant.
+  await page.getByRole('button', { name: 'Marqueurs magiques' }).click()
+  const view = page.getByRole('region', { name: 'Grille à colorier : Grille 1' }).getByTestId('notes-surface')
+  await view.click()
+  await expect(page.locator('.grid-mark')).toHaveCount(1)
+  await page.getByRole('button', { name: /Reconnaître les cases semblables/ }).click()
+  await expect(page.getByRole('status', { name: 'Cases trouvées' })).toContainText('cases trouvées', { timeout: 20_000 })
+  await expect(page.locator('.grid-proposal').first()).toBeVisible()
+  await expect(page.locator('.grid-mark')).toHaveCount(1)
+  await page.getByRole('button', { name: /Colorier en/ }).click()
+  await expect(page.locator('.grid-proposal')).toHaveCount(0)
+  expect(await page.locator('.grid-mark').count()).toBeGreaterThan(1)
+})

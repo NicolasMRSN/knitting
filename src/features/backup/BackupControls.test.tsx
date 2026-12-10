@@ -166,7 +166,8 @@ describe('<BackupControls />', () => {
     await waitFor(() => expect(click).toHaveBeenCalledOnce())
     const parsed = parseBackup(await (createObjectURL.mock.calls[0]?.[0] as Blob).text())
     if (!parsed.ok) throw new Error(parsed.error)
-    expect(parsed.strokes).toEqual([cercle])
+    // Les traits d'avant les zones sont rangés dans les notes à la relecture.
+    expect(parsed.strokes).toEqual([{ ...cercle, zone: 'notes' }])
   })
 
   it('restaure les gribouillis, prévient l’écran pour qu’il les relise et les compte', async () => {
@@ -174,7 +175,7 @@ describe('<BackupControls />', () => {
     await documentRepository.add(chale, pdf('châle'))
     await upload(user, serializeBackup([mine], 1, { documents: [{ document: chale, data: pdf('châle') }], clips: [], strokes: [cercle] }))
     await waitFor(() => expect(onAttachmentsImported).toHaveBeenCalledOnce())
-    expect(await documentRepository.listStrokes('d1')).toEqual([cercle])
+    expect(await documentRepository.listStrokes('d1')).toEqual([{ ...cercle, zone: 'notes' }])
     expect(screen.getByRole('status')).toHaveTextContent('1 gribouillis ajouté')
   })
 

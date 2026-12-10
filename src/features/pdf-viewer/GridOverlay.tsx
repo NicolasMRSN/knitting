@@ -1,5 +1,19 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
-import { columnAtX, columnBand, markKey, markRuns, rowBand, snapToLines, type Corner, type GridMarks, type GridProposal, type PageLines } from '../../domain/pagegrid'
+import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  columnAtX,
+  columnBand,
+  edgesOf,
+  linePosition,
+  markKey,
+  markRuns,
+  rowBand,
+  snapToLines,
+  type Axis,
+  type Corner,
+  type GridMarks,
+  type GridProposal,
+  type PageLines,
+} from '../../domain/pagegrid'
 
 /** Un cran de flèche, et un cran de flèche avec Maj, en fractions de la page. */
 const NUDGE = 0.005
@@ -34,6 +48,12 @@ interface GridOverlayProps extends GridProposal {
   readonly label?: string
   /** En suivi : le marqueur de colonne se glisse au doigt (ou aux flèches) ; absent : on ne fait que le voir. */
   readonly onColumn?: (column: number) => void
+  /** En `manual` : la ligne qu'on règle (côté et numéro de 1 à N − 1 ; 0 : aucune) et où la poser (fraction de la page). */
+  readonly lineAxis?: Axis
+  readonly line?: number
+  readonly onLine?: (value: number) => void
+  /** Cases (« rang,colonne ») proposées par la reconnaissance des cases semblables : surlignées en attendant d'être validées. */
+  readonly proposal?: readonly string[]
 }
 
 /** Au plus ~20 numéros par côté : au-delà, un sur deux, trois… (le 1 reste toujours). */
@@ -74,6 +94,56 @@ function Handle({ corner, x, y, onCorner, lines }: { corner: Corner; x: number; 
       type="button"
       className="grid-handle"
       aria-label={CORNER_LABEL[corner]}
+      style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+      onPointerDown={handleDown}
+      onPointerMove={handleMove}
+      onPointerUp={() => (dragging.current = null)}
+      onPointerCancel={() => (dragging.current = null)}
+      onKeyDown={handleKey}
+    />
+  )
+}
+
+/**
+ * La poignée de la ligne choisie : 44 px à l'écran, posée au milieu de la ligne, qu'elle déplace dans son sens (en x pour une colonne,
+ * en y pour un rang). Elle s'aimante aux filets trouvés dans le PDF, comme les coins, et se règle aussi aux flèches.
+ */
+function LineHandle({ grid, axis, line, onLine, lines }: { grid: GridProposal; axis: Axis; line: number; onLine: (value: number) => void; lines?: PageLines | undefined }) {
+  const dragging = useRef<number | null>(null)
+  const { box } = grid
+  const position = linePosition(grid, axis, line)
+  const x = axis === 'column' ? position : (box.left + box.right) / 2
+  const y = axis === 'column' ? (box.top + box.bottom) / 2 : position
+  const name = `Ligne ${line} des ${axis === 'column' ? 'colonnes' : 'rangs'}`
+
+  const handleDown = (event: PointerEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    dragging.current = event.pointerId
+  }
+
+  const handleMove = (event: PointerEvent<HTMLButtonElement>) => {
+    if (dragging.current !== event.pointerId) return
+    const rect = event.currentTarget.closest('.notes-page')?.getBoundingClientRect()
+    if (!rect) return
+    const size = axis === 'column' ? rect.width : rect.height
+    const value = axis === 'column' ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height
+    onLine(snapToLines(value, (axis === 'column' ? lines?.vertical : lines?.horizontal) ?? [], SNAP_PX / size))
+  }
+
+  const handleKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const direction = ARROWS[event.key]
+    if (!direction) return
+    event.preventDefault()
+    const step = (event.shiftKey ? BIG_NUDGE : NUDGE) * (axis === 'column' ? direction[0] : direction[1])
+    onLine(position + step)
+  }
+
+  return (
+    <button
+      type="button"
+      className="grid-handle grid-line-handle"
+      aria-label={name}
       style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
       onPointerDown={handleDown}
       onPointerMove={handleMove}
@@ -138,12 +208,23 @@ function ColumnHandle({ grid, column, onColumn }: { grid: GridProposal; column: 
 }
 
 /** Les filets du cadre : un seul tracé, `columns + 1` verticaux et `rows + 1` horizontaux. */
-function linesPath({ box, columns, rows }: GridProposal): string {
-  const width = (box.right - box.left) / columns
-  const height = (box.bottom - box.top) / rows
-  const verticals = Array.from({ length: columns + 1 }, (_, i) => `M${box.left + i * width} ${box.top}V${box.bottom}`)
-  const horizontals = Array.from({ length: rows + 1 }, (_, j) => `M${box.left} ${box.top + j * height}H${box.right}`)
+function linesPath({ box, columns, rows, columnCuts, rowCuts }: GridProposal): string {
+  const width = box.right - box.left
+  const height = box.bottom - box.top
+  const verticals = edgesOf(columns, columnCuts).map((edge) => `M${box.left + edge * width} ${box.top}V${box.bottom}`)
+  const horizontals = edgesOf(rows, rowCuts).map((edge) => `M${box.left} ${box.top + edge * height}H${box.right}`)
   return [...verticals, ...horizontals].join('')
+}
+
+/** La ligne qu'on règle, plus épaisse que les filets : un trait entier d'un bord à l'autre du cadre. */
+function SelectedLine({ grid, axis, line }: { grid: GridProposal; axis: Axis; line: number }) {
+  const { box } = grid
+  const at = linePosition(grid, axis, line)
+  return axis === 'column' ? (
+    <line className="grid-line-selected" x1={at} x2={at} y1={box.top} y2={box.bottom} />
+  ) : (
+    <line className="grid-line-selected" x1={box.left} x2={box.right} y1={at} y2={at} />
+  )
 }
 
 /**
@@ -157,6 +238,16 @@ function MarkCells({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
     const { top, bottom } = rowBand(grid, row)
     const { left, right } = columnBand(grid, column)
     return <rect key={key} className="grid-mark" data-cell={key} fill={color} x={left} y={top} width={right - left} height={bottom - top} />
+  })
+}
+
+/** Les cases proposées, pas encore colorées : un surlignage vif à bord plein, qu'on ne confond pas avec une case colorée. */
+function ProposalCells({ grid, cells }: { grid: GridProposal; cells: readonly string[] }) {
+  return cells.map((key) => {
+    const [row = 0, column = 0] = key.split(',').map(Number)
+    const { top, bottom } = rowBand(grid, row)
+    const { left, right } = columnBand(grid, column)
+    return <rect key={key} className="grid-proposal" data-cell={key} x={left} y={top} width={right - left} height={bottom - top} />
   })
 }
 
@@ -175,9 +266,15 @@ function RunNumbers({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
         <span
           key={`${row},${run.start}`}
           className="grid-run"
-          style={{ left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%` }}
+          style={{
+            left: `${left * 100}%`,
+            top: `${top * 100}%`,
+            width: `${(right - left) * 100}%`,
+            height: `${(bottom - top) * 100}%`,
+            '--digits': String(run.length).length,
+          } as CSSProperties}
         >
-          {run.length}
+          <span>{run.length}</span>
         </span>
       )
     }),
@@ -211,7 +308,7 @@ function AxisNumbers({ grid }: { grid: GridProposal }) {
   )
 }
 
-export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, ...grid }: GridOverlayProps) {
+export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, ...grid }: GridOverlayProps) {
   const { box } = grid
   const band = rowBand(grid, row)
   const columnX = (() => {
@@ -221,7 +318,12 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
   return (
     <div className="grid-overlay" data-mode={mode}>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-        {mode === 'track' || mode === 'paint' ? <>{marks && <MarkCells grid={grid} marks={marks} />}</> : null}
+        {mode === 'track' || mode === 'paint' ? (
+          <>
+            {marks && <MarkCells grid={grid} marks={marks} />}
+            {proposal && <ProposalCells grid={grid} cells={proposal} />}
+          </>
+        ) : null}
         {mode === 'track' ? (
           <>
             <rect className="grid-band" x={box.left} y={band.top} width={box.right - box.left} height={band.bottom - band.top} />
@@ -233,6 +335,7 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
               <path d={linesPath(grid)} />
             </g>
             <rect className="grid-frame" x={box.left} y={box.top} width={box.right - box.left} height={box.bottom - box.top} />
+            {mode === 'manual' && onLine && line > 0 && <SelectedLine grid={grid} axis={lineAxis} line={line} />}
           </>
         )}
       </svg>
@@ -248,6 +351,7 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
         <>
           <Handle corner="topLeft" x={box.left} y={box.top} onCorner={onCorner} lines={lines} />
           <Handle corner="bottomRight" x={box.right} y={box.bottom} onCorner={onCorner} lines={lines} />
+          {onLine && line > 0 && <LineHandle grid={grid} axis={lineAxis} line={line} onLine={onLine} lines={lines} />}
         </>
       )}
     </div>

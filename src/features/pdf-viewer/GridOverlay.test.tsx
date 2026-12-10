@@ -55,7 +55,8 @@ describe('<GridOverlay />', () => {
   it('numérote les suites de plus de 3 cases quand on le demande, et seulement alors', () => {
     const marks = Object.fromEntries([3, 4, 5, 6, 7].map((column) => [`2,${column}`, MARK_COLORS[0]]))
     const shown = renderInPage(<GridOverlay {...grid} mode="track" marks={marks} showRuns />)
-    expect(screen.getByText('5')).toHaveClass('grid-run')
+    expect(screen.getByText('5').closest('.grid-run')).toHaveClass('grid-run')
+    expect(screen.getByText('5').closest('.grid-run')).toHaveStyle({ '--digits': '1' })
     shown.unmount()
     renderInPage(<GridOverlay {...grid} mode="track" marks={marks} showRuns={false} />)
     expect(screen.queryByText('5')).not.toBeInTheDocument()
@@ -134,6 +135,86 @@ describe('<GridOverlay />', () => {
     )
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Coin haut gauche du cadre' }), { pointerId: 1 })
     expect(onPointerDown).not.toHaveBeenCalled()
+  })
+
+describe('lignes déplacées et ligne choisie (calibrage)', () => {
+    const moved = { ...grid, columns: 4, rows: 2, columnCuts: [0.2, 0.5, 0.6] }
+
+    it('trace les filets là où les lignes sont, pas à intervalles égaux', () => {
+      const { container } = renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} />)
+      const path = container.querySelector('.grid-lines path')?.getAttribute('d') ?? ''
+      // Cadre 0,1 → 0,9 (largeur 0,8) : lignes à 0,1 + 0,8 × (0 ; 0,2 ; 0,5 ; 0,6 ; 1).
+      for (const x of [0.1, 0.26, 0.5, 0.58, 0.9]) expect(path).toContain(`M${x} `)
+    })
+
+    it('surligne la ligne choisie et y pose une poignée à 44 px, nommée', () => {
+      const { container } = renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="column" line={2} onLine={vi.fn()} />)
+      const marker = container.querySelector('.grid-line-selected')
+      expect(Number(marker?.getAttribute('x1'))).toBeCloseTo(0.5)
+      expect(Number(marker?.getAttribute('y1'))).toBeCloseTo(0.2)
+      expect(Number(marker?.getAttribute('y2'))).toBeCloseTo(0.6)
+      const handle = screen.getByRole('button', { name: 'Ligne 2 des colonnes' })
+      expect(handle).toHaveStyle({ left: '50%', top: '40%' })
+    })
+
+    it('côté rangs : la ligne est horizontale, la poignée au milieu', () => {
+      const { container } = renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="row" line={1} onLine={vi.fn()} />)
+      const marker = container.querySelector('.grid-line-selected')
+      expect(Number(marker?.getAttribute('y1'))).toBeCloseTo(0.4)
+      expect(Number(marker?.getAttribute('x1'))).toBeCloseTo(0.1)
+      expect(Number(marker?.getAttribute('x2'))).toBeCloseTo(0.9)
+      expect(screen.getByRole('button', { name: 'Ligne 1 des rangs' })).toHaveStyle({ left: '50%', top: '40%' })
+    })
+
+    it('déplace la ligne au doigt et l’aimante au filet du PDF le plus proche', () => {
+      const onLine = vi.fn()
+      renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="column" line={2} onLine={onLine} lines={{ vertical: [0.42], horizontal: [] }} />)
+      const handle = screen.getByRole('button', { name: 'Ligne 2 des colonnes' })
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 500, clientY: 400 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 430, clientY: 400 })
+      expect(onLine).toHaveBeenLastCalledWith(0.42)
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 700, clientY: 400 })
+      expect(onLine).toHaveBeenLastCalledWith(0.7)
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100, clientY: 400 })
+      expect(onLine).toHaveBeenCalledTimes(2)
+    })
+
+    it('déplace une ligne de rang au doigt dans le sens vertical', () => {
+      const onLine = vi.fn()
+      renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="row" line={1} onLine={onLine} />)
+      const handle = screen.getByRole('button', { name: 'Ligne 1 des rangs' })
+      fireEvent.pointerDown(handle, { pointerId: 1 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 500, clientY: 450 })
+      expect(onLine).toHaveBeenLastCalledWith(0.45)
+    })
+
+    it('se déplace aussi aux flèches, d’un cran ou d’un grand cran avec Maj', async () => {
+      const onLine = vi.fn()
+      const user = userEvent.setup()
+      renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="column" line={2} onLine={onLine} />)
+      screen.getByRole('button', { name: 'Ligne 2 des colonnes' }).focus()
+      await user.keyboard('{ArrowRight}')
+      expect(onLine).toHaveBeenLastCalledWith(0.5 + 0.005)
+      await user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+      expect(onLine).toHaveBeenLastCalledWith(0.5 - 0.02)
+      await user.keyboard('a')
+      expect(onLine).toHaveBeenCalledTimes(2)
+    })
+
+    it('sans ligne choisie (ou hors réglage), ni surbrillance ni poignée de ligne', () => {
+      const none = renderInPage(<GridOverlay {...moved} mode="manual" onCorner={vi.fn()} lineAxis="column" line={0} onLine={vi.fn()} />)
+      expect(none.container.querySelector('.grid-line-selected')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Ligne \d/ })).not.toBeInTheDocument()
+    })
+
+    it('suit une grille aux colonnes déplacées : case et colonne marquée', () => {
+      const { container } = renderInPage(<GridOverlay {...moved} mode="track" row={1} column={1} marks={{ '1,1': MARK_COLORS[0] }} />)
+      // Colonne 1 = la dernière à droite : de 0,58 à 0,9.
+      const mark = container.querySelector('[data-cell="1,1"]')
+      expect(Number(mark?.getAttribute('x'))).toBeCloseTo(0.58)
+      expect(Number(mark?.getAttribute('width'))).toBeCloseTo(0.32)
+    })
   })
 
   describe('marqueur de colonne déplaçable (suivi)', () => {

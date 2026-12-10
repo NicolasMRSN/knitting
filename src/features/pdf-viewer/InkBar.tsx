@@ -10,6 +10,9 @@ export interface InkSettings {
   readonly color: string
 }
 
+/** Stylo rouge moyen : visible sur un patron imprimé, et rien à régler pour un simple trait. */
+export const DEFAULT_INK: InkSettings = { tool: 'pen', size: 'medium', color: INK_COLORS[1] }
+
 /** Nom des couleurs de la palette, dans l'ordre de `INK_COLORS`. */
 const COLOR_NAMES = ['Noir', 'Rouge', 'Bleu', 'Vert', 'Jaune'] as const
 const SIZE_NAMES: Record<InkSize, string> = { fine: 'fin', medium: 'moyen', thick: 'épais' }

@@ -103,3 +103,58 @@ describe('detectPage', () => {
     expect(lines.vertical).toEqual([])
   })
 })
+
+describe('detectPage : filets manquants et lignes réelles', () => {
+  const without = (positions: number[], ...gone: number[]) => positions.filter((_, index) => !gone.includes(index))
+
+  it('retrouve une colonne cachée : un filet manquant au milieu ne coupe pas la grille en deux', () => {
+    const vertical = evenly(50, 30, 11)
+    const image = draw(400, 300, { vertical: without(vertical, 4), horizontal: evenly(40, 25, 9) })
+    // draw() étire les lignes entre les extrêmes : le cadre reste le même, une ligne en moins.
+    const { proposal } = detectPage(image)
+    expect(proposal).toMatchObject({ columns: 10, rows: 8 })
+    expect(proposal?.box.left).toBeCloseTo(50.5 / 400, 3)
+    expect(proposal?.box.right).toBeCloseTo(350.5 / 400, 3)
+    expect(proposal).not.toHaveProperty('columnCuts')
+  })
+
+  it('retrouve des rangs cachés, un seul manquant à la fois entre deux filets vus', () => {
+    const horizontal = evenly(40, 25, 9)
+    const { proposal } = detectPage(draw(400, 300, { vertical: evenly(50, 30, 11), horizontal: without(horizontal, 2, 6) }))
+    expect(proposal).toMatchObject({ columns: 10, rows: 8 })
+  })
+
+  it('ne comble pas un trou de plusieurs cases : ce n’est plus la même grille', () => {
+    const vertical = evenly(50, 30, 11)
+    const { proposal } = detectPage(draw(400, 300, { vertical: without(vertical, 3, 4, 5), horizontal: evenly(40, 25, 9) }))
+    expect(proposal?.columns).toBeLessThan(10)
+  })
+
+  it('suit les filets réels quand ils ne sont pas à intervalles égaux : lignes déplacées dans la proposition', () => {
+    const vertical = evenly(50, 30, 11)
+    const shifted = vertical.map((x, index) => (index === 5 ? x + 6 : x))
+    const { proposal } = detectPage(draw(400, 300, { vertical: shifted, horizontal: evenly(40, 25, 9) }))
+    expect(proposal).toMatchObject({ columns: 10, rows: 8 })
+    const cuts = proposal?.columnCuts ?? []
+    expect(cuts).toHaveLength(9)
+    // La sixième ligne (index 5) est à (200 + 6 − 50) / 300 du cadre.
+    expect(cuts[4]).toBeCloseTo(156 / 300, 3)
+    expect(cuts[0]).toBeCloseTo(0.1, 3)
+    expect(proposal).not.toHaveProperty('rowCuts')
+  })
+
+  it('même chose pour les rangs : lignes de rangs déplacées', () => {
+    const horizontal = evenly(40, 25, 9).map((y, index) => (index === 3 ? y + 4 : y))
+    const { proposal } = detectPage(draw(400, 300, { vertical: evenly(50, 30, 11), horizontal }))
+    expect(proposal?.rowCuts).toHaveLength(7)
+    expect(proposal?.rowCuts?.[2]).toBeCloseTo(79 / 200, 3)
+    expect(proposal).not.toHaveProperty('columnCuts')
+  })
+
+  it('ne retient pas un écart d’un pixel : une grille ordinaire reste régulière', () => {
+    const vertical = evenly(50, 30, 11).map((x, index) => x + (index % 2))
+    const { proposal } = detectPage(draw(400, 300, { vertical, horizontal: evenly(40, 25, 9) }))
+    expect(proposal).toMatchObject({ columns: 10 })
+    expect(proposal).not.toHaveProperty('columnCuts')
+  })
+})

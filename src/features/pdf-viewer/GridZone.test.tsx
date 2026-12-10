@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createPageGrid, MARK_COLORS, type PageGrid } from '../../domain/pagegrid'
 import { fakeHandle } from './fakePdfEngine'
+import type { PatternInk } from './useStrokes'
 import { GridZone } from './GridZone'
 
 const grid: PageGrid = createPageGrid({
@@ -22,14 +23,16 @@ interface Options {
   stitch?: number
   showRuns?: boolean
   onCell?: (row: number, column: number) => void
+  ink?: PatternInk
+  proposal?: readonly string[]
 }
 
-function setup({ grid: shown = grid, row = 1, stitch = 1, showRuns = true, onCell }: Options = {}) {
+function setup({ grid: shown = grid, row = 1, stitch = 1, showRuns = true, onCell, ink, proposal }: Options = {}) {
   const handle = fakeHandle(4)
   const onStitch = vi.fn()
   const user = userEvent.setup()
   const view = render(
-    <GridZone handle={handle} grid={shown} row={row} stitch={stitch} showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} />,
+    <GridZone handle={handle} grid={shown} row={row} stitch={stitch} showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} />,
   )
   return { user, handle, onStitch, ...view }
 }
@@ -43,6 +46,12 @@ const tapCenter = () => {
 }
 
 describe('<GridZone />', () => {
+  it('surligne les cases proposées par la reconnaissance, dans la fenêtre de la grille', async () => {
+    const { container } = setup({ onCell: vi.fn(), proposal: ['1,1', '2,2'] })
+    await pageShown()
+    expect(container.querySelectorAll('.grid-proposal')).toHaveLength(2)
+  })
+
   it('montre seulement la zone de la grille, recadrée dans la page du PDF, avec une marge pour les numéros', async () => {
     const { handle } = setup()
     await pageShown()
@@ -199,6 +208,54 @@ describe('<GridZone />', () => {
       fireEvent.pointerDown(surface, { pointerId: 1, clientX: 2, clientY: 2, button: 0 })
       fireEvent.pointerUp(surface, { pointerId: 1, clientX: 2, clientY: 2 })
       expect(onCell).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('gribouiller dans cette fenêtre', () => {
+    const makeInk = (): PatternInk => ({
+      strokes: [],
+      error: null,
+      add: vi.fn(async () => undefined),
+      remove: vi.fn(async () => undefined),
+      undo: vi.fn(async () => undefined),
+      clearPage: vi.fn(async () => undefined),
+    })
+
+    it('sans trait à porter (pas de calque), pas de bouton de dessin', () => {
+      setup()
+      expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
+    })
+
+    it('le crayon remplace la barre de colonne le temps du dessin, et la rend ensuite', async () => {
+      const { user } = setup({ ink: makeInk() })
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+      expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'Colonne en cours' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
+      expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'Colonne en cours' })).toBeInTheDocument()
+    })
+
+    it('un trait tracé ici est enregistré sur la page de la grille, et ne déplace pas la colonne', async () => {
+      const ink = makeInk()
+      const { user, onStitch } = setup({ ink })
+      await pageShown()
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+      const surface = screen.getByTestId('notes-surface')
+      fireEvent.pointerDown(surface, { pointerId: 1, clientX: 150, clientY: 200, button: 0 })
+      fireEvent.pointerMove(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+      fireEvent.pointerUp(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+      expect(ink.add).toHaveBeenCalledOnce()
+      expect(ink.add).toHaveBeenCalledWith(expect.objectContaining({ page: 2, kind: 'pen' }))
+      expect(onStitch).not.toHaveBeenCalled()
+    })
+
+    it('annuler et tout effacer concernent la page de la grille', async () => {
+      const ink = makeInk()
+      const { user } = setup({ ink: { ...ink, strokes: [{ id: 's', documentId: 'd1', page: 2, kind: 'pen', size: 'medium', color: '#d3334f', points: [{ x: 0.5, y: 0.5 }], zone: 'zone', createdAt: 1 }] } })
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Annuler le dernier trait' }))
+      expect(ink.undo).toHaveBeenCalledWith(2)
     })
   })
 })

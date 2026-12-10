@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { renderPageImage } from '../pdf-viewer/pageImage'
 import { MemoryDocumentRepository } from '../../data/memoryDocumentRepository'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
 import { createProject, createSection, createWrittenProject, type Project, type ProjectRepository } from '../../domain/projects'
@@ -17,6 +18,9 @@ async function setup(repository: ProjectRepository = new MemoryProjectRepository
   await screen.findByRole('heading', { name: /Rang/ })
   return { user, repository }
 }
+
+// Le faux moteur ne dessine rien : sans image de page, la détection ne trouve rien (comme avant) et la comparaison des cases échoue.
+vi.mock('../pdf-viewer/pageImage', () => ({ renderPageImage: vi.fn(async () => null) }))
 
 const SLOW_RENDER = 4000
 
@@ -339,11 +343,11 @@ const writtenProject = (row = 1): Project => {
 }
 
 describe('<Tracker /> — patron écrit (sans grille)', () => {
-  async function openWritten(row = 1) {
+  async function openWritten(row = 1, documents = new MemoryDocumentRepository()) {
     const repository = new MemoryProjectRepository()
     await repository.save(writtenProject(row))
     const user = userEvent.setup()
-    renderTracker(repository)
+    renderTracker(repository, documents)
     await screen.findByRole('heading', { name: /Rang/ })
     return { user, repository }
   }
@@ -411,8 +415,8 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
   describe('grilles repérées sur le PDF', () => {
     const pdf = new File([fakePdfBytes(3)], 'pull.pdf', { type: 'application/pdf' })
 
-    async function openWithPdf(row = 1) {
-      const opened = await openWritten(row)
+    async function openWithPdf(row = 1, documents = new MemoryDocumentRepository()) {
+      const opened = await openWritten(row, documents)
       await opened.user.upload(screen.getByLabelText('Ajouter un PDF'), pdf)
       await screen.findByRole('img', { name: /de pull/ }, { timeout: SLOW_RENDER })
       return opened
@@ -462,13 +466,13 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       await waitFor(async () => expect((await repository.get('ecrit'))?.tracker.stitch).toBe(3))
     })
 
-    it('ajoute une deuxième grille sans quitter la première, puis suit la deuxième depuis sa fiche', async () => {
+    it('ajoute une deuxième grille sans quitter la première, puis saute à la deuxième d’un seul toucher', async () => {
       const { user, repository } = await openWithPdf(7)
       await addGrid(user)
       await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
       await addGrid(user, 'Ajouter une grille')
       await user.click(await screen.findByRole('button', { name: 'Grille 2' }))
-      await user.click(screen.getByRole('button', { name: 'Suivre cette grille' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       await screen.findByRole('region', { name: 'Grille suivie : Grille 2' })
       await waitFor(async () => {
         const saved = await repository.get('ecrit')
@@ -478,6 +482,16 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
         // La grille suivie repart du rang en cours : son rang 1 est le rang 7 du projet.
         expect(saved?.pageGrids?.[1]?.startRow).toBe(7)
       })
+    })
+
+    it('importer un autre PDF ne retire pas la grille suivie : sa fenêtre reste, les notes montrent le nouveau PDF', async () => {
+      const { user } = await openWithPdf()
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), new File([fakePdfBytes(2)], 'semaine2.pdf', { type: 'application/pdf' }))
+      expect(await screen.findByRole('img', { name: /de semaine2/ }, { timeout: SLOW_RENDER })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Grille suivie : Grille 1' })).toBeInTheDocument()
+      expect(screen.queryByText(/est dans un autre PDF/)).not.toBeInTheDocument()
     })
 
     it('renomme une grille depuis sa fiche', async () => {
@@ -523,34 +537,43 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       expect(screen.getByRole('region', { name: 'Notes et page du PDF' })).toHaveAttribute('data-fill', 'true')
     })
 
-    it('propose « ＋ Grille » et « ✏️ Dessiner » en haut dès qu’un PDF est ouvert, et nulle part ailleurs', async () => {
+    it('propose « ＋ Grille » en haut dès qu’un PDF est ouvert, et nulle part ailleurs', async () => {
       await openWithPdf()
       const chips = screen.getByRole('group', { name: 'Grilles du patron' })
       expect(within(chips).getByRole('button', { name: 'Ajouter une grille' })).toBeEnabled()
-      expect(within(chips).getByRole('button', { name: 'Dessiner sur le PDF' })).toBeEnabled()
       const notes = screen.getByRole('region', { name: 'Notes et page du PDF' })
       expect(within(notes).queryByRole('button', { name: /grille/i })).not.toBeInTheDocument()
-      expect(within(notes).queryByRole('button', { name: 'Dessiner sur la page' })).not.toBeInTheDocument()
     })
 
-    it('« ✏️ Dessiner » donne la page entière à la fenêtre du haut ; « Terminer » ramène la grille', async () => {
-      const { user } = await openWithPdf()
+    it('on gribouille dans chaque fenêtre, sans cacher l’autre : un trait du haut n’apparaît pas en bas, et inversement', async () => {
+      const documents = new MemoryDocumentRepository()
+      const { user } = await openWithPdf(1, documents)
       await addGrid(user)
-      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur le PDF' }))
-      expect(screen.queryByRole('region', { name: /Grille suivie/ })).not.toBeInTheDocument()
-      expect(screen.getByRole('region', { name: 'Notes et page du PDF' })).toHaveAttribute('data-fill', 'true')
-      await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
-      expect(await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })).toBeInTheDocument()
-    })
+      const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      const notes = screen.getByRole('region', { name: 'Notes et page du PDF' })
+      await waitFor(() => expect(within(zone).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+      await waitFor(() => expect(within(notes).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
 
-    it('ajouter une grille interrompt le dessin', async () => {
-      const { user } = await openWithPdf()
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur le PDF' }))
-      expect(screen.getByRole('button', { name: 'Terminer le dessin' })).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
-      await addGrid(user)
-      expect(await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })).toBeInTheDocument()
+      const scribble = (surface: HTMLElement) => {
+        fireEvent.pointerDown(surface, { pointerId: 1, clientX: 150, clientY: 200, button: 0 })
+        fireEvent.pointerMove(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+        fireEvent.pointerUp(surface, { pointerId: 1, clientX: 220, clientY: 260 })
+      }
+
+      await user.click(within(zone).getByRole('button', { name: 'Dessiner sur la grille' }))
+      scribble(within(zone).getByTestId('notes-surface'))
+      await user.click(within(zone).getByRole('button', { name: 'Terminer le dessin' }))
+      await user.click(within(notes).getByRole('button', { name: 'Dessiner sur la page' }))
+      scribble(within(notes).getByTestId('notes-surface'))
+      await user.click(within(notes).getByRole('button', { name: 'Terminer le dessin' }))
+
+      await waitFor(async () => {
+        const [doc] = await documents.listByProject('ecrit')
+        const strokes = await documents.listStrokes(doc?.id ?? '')
+        expect(strokes.map((stroke) => stroke.zone).sort()).toEqual(['notes', 'zone'])
+      })
+      expect(within(zone).getByTestId('notes-surface').querySelectorAll('.notes-ink path')).toHaveLength(1)
+      expect(within(notes).getByTestId('notes-surface').querySelectorAll('.notes-ink path')).toHaveLength(1)
     })
 
     it('ne propose pas de grille avant d’avoir un PDF', async () => {
@@ -590,6 +613,34 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
         })
         tapCenterOf(zone)
         await waitFor(async () => expect((await repository.get('ecrit'))?.pageGrids?.[0]).not.toHaveProperty('marks'))
+      })
+
+      it('reconnaissent les cases semblables à la case touchée : une proposition, colorée seulement une fois validée', async () => {
+        const white = { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4).fill(255) }
+        vi.mocked(renderPageImage).mockResolvedValue(white)
+        const { user, repository } = await openWithPdf()
+        await addGrid(user)
+        const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+        await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+        await waitFor(() => expect(within(zone).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: /Reconnaître les cases semblables/ })).not.toBeInTheDocument()
+
+        tapCenterOf(zone)
+        await user.click(await screen.findByRole('button', { name: /Reconnaître les cases semblables/ }))
+        expect(await screen.findByRole('status', { name: 'Cases trouvées' })).toHaveTextContent('80 cases trouvées')
+        expect(zone.querySelectorAll('.grid-proposal')).toHaveLength(80)
+        // Rien n'est enregistré avant de valider : seule la case touchée est colorée.
+        expect(Object.keys((await repository.get('ecrit'))?.pageGrids?.[0]?.marks ?? {})).toHaveLength(1)
+
+        // Toucher une case de la proposition la retire (au lieu de la colorer).
+        tapCenterOf(zone)
+        expect(await screen.findByRole('status', { name: 'Cases trouvées' })).toHaveTextContent('79 cases trouvées')
+        expect(Object.keys((await repository.get('ecrit'))?.pageGrids?.[0]?.marks ?? {})).toHaveLength(1)
+
+        await user.click(screen.getByRole('button', { name: 'Colorier en orange' }))
+        await waitFor(async () => expect(Object.keys((await repository.get('ecrit'))?.pageGrids?.[0]?.marks ?? {})).toHaveLength(80))
+        expect(screen.queryByRole('status', { name: 'Cases trouvées' })).not.toBeInTheDocument()
+        vi.mocked(renderPageImage).mockResolvedValue(null)
       })
 
       it('changent de couleur, cachent les nombres et effacent une couleur, le tout enregistré', async () => {

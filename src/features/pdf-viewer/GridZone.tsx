@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { lastStroke } from '../../domain/documents'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { cellAt, columnBand, gridRegion, gridRow, inRegion, rowBand, type PageGrid } from '../../domain/pagegrid'
 import { ColumnBar } from './GridBar'
 import { GridOverlay } from './GridOverlay'
 import { PageView, type PageViewHandle } from './PageView'
-import type { Stroke } from '../../domain/documents'
+import { DEFAULT_INK, InkBar, type InkSettings } from './InkBar'
 import type { PdfDocumentHandle } from './pdfEngine'
+import type { PatternInk } from './useStrokes'
+
+const NO_STROKES: PatternInk['strokes'] = []
 
 interface GridZoneProps {
   readonly handle: PdfDocumentHandle
@@ -16,10 +20,12 @@ interface GridZoneProps {
   /** Les suites de plus de 3 cases colorées portent leur nombre. */
   readonly showRuns: boolean
   readonly onStitch: (stitch: number) => void
-  /** Gribouillis du PDF : ceux qui tombent dans la zone restent visibles par-dessus la grille. */
-  readonly strokes?: readonly Stroke[]
+  /** Les gribouillis de cette fenêtre (ceux de la fenêtre seulement : l'aperçu du bas a les siens) ; sans eux, pas de crayon. */
+  readonly ink?: PatternInk
   /** Présent en coloriage : toucher une case la colore (au lieu de déplacer la colonne). */
   readonly onCell?: (row: number, column: number) => void
+  /** Cases proposées par la reconnaissance des cases semblables : surlignées en attendant d'être validées. */
+  readonly proposal?: readonly string[]
 }
 
 /**
@@ -27,32 +33,49 @@ interface GridZoneProps {
  * trouve la grille suivie, dans un conteneur zoomable, avec le rang surligné, la colonne marquée et les
  * cases colorées. La barre ▶ ◀ garde la colonne à portée ; toucher une case place la colonne dessus.
  */
-export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell, strokes = [] }: GridZoneProps) {
-  const { box, columns, rows, marks } = grid
+export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell, ink, proposal }: GridZoneProps) {
+  const { box, marks } = grid
   // Même identité tant que le cadre ne bouge pas : la page n'est pas redessinée à chaque rang.
   const region = useMemo(() => gridRegion(box), [box])
-  const local = inRegion({ box, columns, rows }, region)
+  const local = inRegion(grid, region)
   const viewRef = useRef<PageViewHandle>(null)
+  const [drawing, setDrawing] = useState(false)
+  const [inkSettings, setInkSettings] = useState<InkSettings>(DEFAULT_INK)
+  // Avec la main, on ne dessine pas : un doigt déplace la page.
+  const { tool } = inkSettings
+  const inkInUse = drawing && tool !== 'hand' ? { ...inkSettings, tool } : null
+  const strokes = ink?.strokes ?? NO_STROKES
 
   // Zoomé, le trait de la colonne (et le rang) ne doivent jamais sortir de l'écran : la vue les suit quand ils bougent.
   const shownRow = gridRow(grid, row)
-  const column = columnBand({ box, columns, rows }, stitch)
-  const band = rowBand({ box, columns, rows }, shownRow)
+  const column = columnBand(grid, stitch)
+  const band = rowBand(grid, shownRow)
   const targetX = (column.left + column.right) / 2
   const targetY = (band.top + band.bottom) / 2
   useEffect(() => {
     viewRef.current?.reveal({ x: targetX, y: targetY })
   }, [targetX, targetY])
 
+  const addStroke = (points: readonly { x: number; y: number }[]) => {
+    if (!ink || inkSettings.tool === 'eraser' || inkSettings.tool === 'hand') return
+    void ink.add({ page: grid.page, kind: inkSettings.tool, size: inkSettings.size, color: inkSettings.color, points })
+  }
+
   const handleTap = (point: { x: number; y: number }) => {
-    const cell = cellAt({ box, columns, rows }, point.x, point.y)
+    const cell = cellAt(grid, point.x, point.y)
     if (!cell) return
     if (onCell) onCell(cell.row, cell.column)
     else onStitch(cell.column)
   }
 
   return (
-    <section className="grid-zone" aria-label={`${onCell ? 'Grille à colorier' : 'Grille suivie'} : ${grid.name}`}>
+    <section
+      className="grid-zone"
+      aria-label={`${onCell ? 'Grille à colorier' : 'Grille suivie'} : ${grid.name}`}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && drawing) setDrawing(false)
+      }}
+    >
       <div className="grid-zone-view">
         <PageView
           key={`${grid.id}:${grid.page}`}
@@ -63,17 +86,37 @@ export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell
           start="all"
           label={`${grid.name}, page ${grid.page}`}
           strokes={strokes}
-          onTap={handleTap}
+          ink={inkInUse}
+          onStroke={addStroke}
+          onErase={(id) => void ink?.remove(id)}
+          {...(drawing ? {} : { onTap: handleTap })}
           overlay={
             onCell ? (
-              <GridOverlay {...local} mode="paint" marks={marks} showRuns={showRuns} numbered />
+              <GridOverlay {...local} mode="paint" marks={marks} showRuns={showRuns} numbered {...(proposal ? { proposal } : {})} />
             ) : (
-              <GridOverlay {...local} mode="track" row={shownRow} column={stitch} marks={marks} showRuns={showRuns} numbered onColumn={onStitch} />
+              <GridOverlay {...local} mode="track" row={shownRow} column={stitch} marks={marks} showRuns={showRuns} numbered {...(drawing ? {} : { onColumn: onStitch })} />
             )
           }
         />
+        {ink && !drawing && !onCell && (
+          <button type="button" className="grid-zone-draw" aria-label="Dessiner sur la grille" onClick={() => setDrawing(true)}>
+            <span aria-hidden="true">✏️</span>
+          </button>
+        )}
       </div>
-      {!onCell && <ColumnBar tracking={{ column: stitch, columns, onColumn: onStitch }} />}
+      {drawing && ink ? (
+        <InkBar
+          settings={inkSettings}
+          canUndo={lastStroke(strokes, grid.page) !== undefined}
+          canClear={strokes.some((stroke) => stroke.page === grid.page)}
+          onChange={setInkSettings}
+          onUndo={() => void ink.undo(grid.page)}
+          onClear={() => void ink.clearPage(grid.page)}
+          onDone={() => setDrawing(false)}
+        />
+      ) : (
+        !onCell && <ColumnBar tracking={{ column: stitch, columns: grid.columns, onColumn: onStitch }} />
+      )}
     </section>
   )
 }

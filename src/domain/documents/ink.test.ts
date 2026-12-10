@@ -7,6 +7,7 @@ import {
   localToPagePoint,
   nextInkSize,
   strokeAt,
+  strokeZone,
   strokePathData,
   strokeWidth,
   type Stroke,
@@ -43,9 +44,15 @@ describe('createStroke', () => {
       size: 'medium',
       color: INK_COLORS[1],
       points: base.points,
+      zone: 'notes',
       createdAt: 1000,
     })
     expect(stroke.points).not.toBe(base.points)
+  })
+
+  it('garde la zone où il a été tracé : la fenêtre de la grille ou les notes', () => {
+    expect(createStroke({ ...base, zone: 'zone' }).zone).toBe('zone')
+    expect(createStroke({ ...base, zone: 'notes' }).zone).toBe('notes')
   })
 
   it('ramène dans la page un doigt qui a glissé hors du PDF', () => {
@@ -214,5 +221,14 @@ describe('nextInkSize', () => {
     expect(nextInkSize('fine')).toBe('medium')
     expect(nextInkSize('medium')).toBe('thick')
     expect(nextInkSize('thick')).toBe('fine')
+  })
+})
+
+describe('strokeZone', () => {
+  it('un trait d’avant les zones est rattaché aux notes', () => {
+    const legacy: Stroke = { ...createStroke(base) }
+    delete (legacy as { zone?: unknown }).zone
+    expect(strokeZone(legacy)).toBe('notes')
+    expect(strokeZone(createStroke({ ...base, zone: 'zone' }))).toBe('zone')
   })
 })

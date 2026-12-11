@@ -40,6 +40,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test-setup.ts'],
+    // Vitest vide le CSS par défaut ; les tests de rendu des marqueurs lisent la vraie feuille de style (`?raw`).
+    css: { include: [/index\.css/] },
     include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
     coverage: {
       provider: 'v8',

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MARK_COLORS } from '../../domain/pagegrid'
+import css from '../../index.css?raw'
 import { GridOverlay } from './GridOverlay'
 
 const grid = { box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 }, columns: 10, rows: 8 }
@@ -63,6 +64,29 @@ describe('<GridOverlay />', () => {
     expect(Number(first?.getAttribute('y'))).toBeCloseTo(0.55)
     expect(Number(first?.getAttribute('width'))).toBeCloseTo(0.08)
     expect(Number(first?.getAttribute('height'))).toBeCloseTo(0.05)
+  })
+
+  describe('les marqueurs ne retirent rien aux cases colorées (retour QA du 11 déc.)', () => {
+    const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+
+    it('colore chaque case par sa transparence de remplissage : aucun groupe translucide à recomposer', () => {
+      const marks = { '1,1': MARK_COLORS[0], '2,3': MARK_COLORS[1] }
+      const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} marks={marks} />)
+      for (const cell of container.querySelectorAll('.grid-mark')) expect(cell.getAttribute('fill-opacity')).toBe('0.55')
+      expect(rule('.grid-mark')).not.toMatch(/(?<!fill-)opacity/)
+    })
+
+    it('trace la bande du rang et le trait de colonne sans mélange de couleurs avec ce qui est dessous', () => {
+      expect(rule('.grid-band')).not.toMatch(/mix-blend-mode/)
+      expect(rule('.grid-column')).not.toMatch(/mix-blend-mode/)
+      // Un fond translucide (rgba), pas une opacité d'élément : les cases colorées dessous restent lisibles avant, pendant et après le passage.
+      expect(rule('.grid-band')).toMatch(/background:\s*rgba\(/)
+      expect(rule('.grid-band')).not.toMatch(/(?<!-)opacity/)
+    })
+
+    it('ne donne l’épaisseur constante à l’écran qu’aux traits, pas aux centaines de cases', () => {
+      expect(css).not.toMatch(/\.grid-overlay svg \*\s*\{/)
+    })
   })
 
   it('numérote les suites de plus de 3 cases quand on le demande, et seulement alors', () => {
@@ -324,30 +348,60 @@ describe('lignes déplacées et ligne choisie (calibrage)', () => {
     })
   })
 
-  describe('aimantation des coins', () => {
+  describe('coins libres (retour QA du 11 déc. : pas de paliers)', () => {
     const lines = { vertical: [0.3, 0.7], horizontal: [0.25, 0.5] }
+    /** La page fait 400 × 300 ; le coin haut gauche est à (0,1 ; 0,2) = (40 px ; 60 px). On le saisit pile dessus, puis on glisse. */
     const drag = (container: HTMLElement, x: number, y: number) => {
       const page = container.querySelector<HTMLElement>('.notes-page') as HTMLElement
       page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}) })
       const handle = screen.getByRole('button', { name: 'Coin haut gauche du cadre' })
-      fireEvent.pointerDown(handle, { pointerId: 1 })
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 40, clientY: 60 })
       fireEvent.pointerMove(handle, { pointerId: 1, clientX: x, clientY: y })
     }
 
-    it('colle le coin au filet voisin quand on le lâche à moins de 24 px', () => {
+    it('ne colle pas le coin à un filet voisin, même à quelques pixels : il va exactement où est le doigt', () => {
       const onCorner = vi.fn()
       const { container } = renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={lines} />)
       drag(container, 400 * 0.3 + 10, 300 * 0.25 - 8)
-      expect(onCorner).toHaveBeenLastCalledWith('topLeft', 0.3, 0.25)
+      const [, x, y] = onCorner.mock.lastCall as [string, number, number]
+      expect(x).toBeCloseTo(0.325, 5)
+      expect(y).toBeCloseTo((300 * 0.25 - 8) / 300, 5)
     })
 
-    it('laisse le coin libre quand aucun filet n’est à portée', () => {
+    it('avance pixel par pixel : un pixel de doigt = un pixel de coin', () => {
       const onCorner = vi.fn()
       const { container } = renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={lines} />)
-      drag(container, 200, 112.5)
-      const [, x, y] = onCorner.mock.lastCall as [string, number, number]
-      expect(x).toBeCloseTo(0.5, 3)
-      expect(y).toBeCloseTo(0.375, 3)
+      const positions: number[] = []
+      for (const x of [120, 121, 122, 123]) {
+        drag(container, x, 60)
+        positions.push((onCorner.mock.lastCall as [string, number, number])[1])
+      }
+      expect(positions.map((p) => Math.round(p * 400))).toEqual([120, 121, 122, 123])
+    })
+
+    it('ne saute pas sous le doigt : saisi au bord de la poignée, le coin garde son écart avec le doigt', () => {
+      const onCorner = vi.fn()
+      const { container } = renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} />)
+      const page = container.querySelector<HTMLElement>('.notes-page') as HTMLElement
+      page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}) })
+      const handle = screen.getByRole('button', { name: 'Coin haut gauche du cadre' })
+      // Le doigt touche la poignée 15 px à droite et 10 px sous le coin (40 ; 60) : le coin ne bouge pas tant que le doigt ne bouge pas.
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 55, clientY: 70 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 55, clientY: 70 })
+      const [, x0, y0] = onCorner.mock.lastCall as [string, number, number]
+      expect(x0 * 400).toBeCloseTo(40, 5)
+      expect(y0 * 300).toBeCloseTo(60, 5)
+      // Le doigt avance de 100 px : le coin aussi.
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 155, clientY: 70 })
+      const [, x1] = onCorner.mock.lastCall as [string, number, number]
+      expect(x1 * 400).toBeCloseTo(140, 5)
+    })
+
+    it('ne bouge pas le coin d’un simple toucher', () => {
+      const onCorner = vi.fn()
+      renderInPage(<GridOverlay {...grid} mode="manual" onCorner={onCorner} lines={lines} />)
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Coin haut gauche du cadre' }), { pointerId: 1, clientX: 100, clientY: 200 })
+      expect(onCorner).not.toHaveBeenCalled()
     })
 
     it('ne colle pas les coups de flèche : ils servent à régler au pixel près', () => {

@@ -104,6 +104,55 @@ describe('detectPage', () => {
   })
 })
 
+/**
+ * Un diagramme tel qu'un vrai patron le dessine (retour QA du 11 déc., « DESSUS DU PIED · 23 colonnes ») : des filets pâles,
+ * quelques cases pleines, et des barres pleines sur les bords (colonnes entièrement sombres) qui cachent les filets.
+ */
+function realChart({ lineGray, bars }: { lineGray: number; bars: readonly (readonly [number, number])[] }): GrayImage {
+  const [width, height, left, top, step, rowStep, columns, rows] = [800, 400, 40, 60, 30, 25, 23, 12]
+  const gray = new Uint8Array(width * height).fill(255)
+  const right = left + columns * step
+  const bottom = top + rows * rowStep
+  for (let c = 0; c <= columns; c++) for (let y = top; y <= bottom; y++) gray[y * width + left + c * step] = lineGray
+  for (let r = 0; r <= rows; r++) for (let x = left; x <= right; x++) gray[(top + r * rowStep) * width + x] = lineGray
+  // Une case pleine à l'intérieur : trop courte pour passer pour un filet.
+  for (let y = top + 2 * rowStep + 1; y < top + 3 * rowStep; y++) for (let x = left + 8 * step + 1; x < left + 9 * step; x++) gray[y * width + x] = 60
+  for (const [first, count] of bars) {
+    for (let y = top; y <= bottom; y++) for (let x = left + first * step; x <= left + (first + count) * step; x++) gray[y * width + x] = 60
+  }
+  return { width, height, gray }
+}
+
+describe('detectPage : un vrai diagramme', () => {
+  const bars: readonly (readonly [number, number])[] = [
+    [0, 1],
+    [21, 2],
+  ]
+
+  it('compte les colonnes pleines des bords : la grille va jusqu’au bord extérieur des barres sombres', () => {
+    const { proposal } = detectPage(realChart({ lineGray: 170, bars }))
+    expect(proposal).toMatchObject({ columns: 23, rows: 12 })
+    expect(proposal?.box.left).toBeCloseTo(40 / 800, 2)
+    expect(proposal?.box.right).toBeCloseTo((40 + 23 * 30) / 800, 2)
+    expect(proposal).not.toHaveProperty('columnCuts')
+  })
+
+  it('reconnaît des filets très pâles (gris clair, comme sur un diagramme imprimé en rose)', () => {
+    const { proposal } = detectPage(realChart({ lineGray: 228, bars }))
+    expect(proposal).toMatchObject({ columns: 23, rows: 12 })
+  })
+
+  it('garde le même résultat sans barres sombres', () => {
+    const { proposal } = detectPage(realChart({ lineGray: 228, bars: [] }))
+    expect(proposal).toMatchObject({ columns: 23, rows: 12 })
+  })
+
+  it('ne prend pas une page grise pour une grille', () => {
+    const page: GrayImage = { width: 200, height: 200, gray: new Uint8Array(200 * 200).fill(238) }
+    expect(detectPage(page).proposal).toBeNull()
+  })
+})
+
 describe('detectPage : filets manquants et lignes réelles', () => {
   const without = (positions: number[], ...gone: number[]) => positions.filter((_, index) => !gone.includes(index))
 

@@ -18,7 +18,7 @@ import {
 /** Un cran de flèche, et un cran de flèche avec Maj, en fractions de la page. */
 const NUDGE = 0.005
 const BIG_NUDGE = 0.02
-/** Un coin lâché à moins de ça (en pixels d'écran) d'un filet détecté s'y colle. */
+/** Une ligne (pas un coin) lâchée à moins de ça (en pixels d'écran) d'un filet détecté s'y colle. */
 const SNAP_PX = 24
 
 const ARROWS: Record<string, readonly [number, number]> = {
@@ -68,24 +68,33 @@ const MAX_LABELS = 20
 const labelStep = (count: number): number => Math.ceil(count / MAX_LABELS)
 const labelled = (n: number, count: number): boolean => n === 1 || n % labelStep(count) === 0
 
-function Handle({ corner, x, y, onCorner, lines }: { corner: Corner; x: number; y: number; onCorner: (corner: Corner, x: number, y: number) => void; lines?: PageLines | undefined }) {
-  const dragging = useRef<number | null>(null)
+/**
+ * Un coin du cadre se déplace librement, au pixel près (retour QA du 11 déc.) : ni palier ni aimantation, pour le poser pile
+ * sur le coin de la grille. On garde l'écart entre le doigt et le coin au moment de la saisie : saisi au bord de la poignée,
+ * le coin ne saute pas sous le doigt, qui ne le cache plus.
+ */
+function Handle({ corner, x, y, onCorner }: { corner: Corner; x: number; y: number; onCorner: (corner: Corner, x: number, y: number) => void }) {
+  const dragging = useRef<{ readonly pointerId: number; readonly dx: number; readonly dy: number } | null>(null)
+  const pageRect = (target: HTMLElement) => target.closest('.notes-page')?.getBoundingClientRect()
 
   const handleDown = (event: PointerEvent<HTMLButtonElement>) => {
     // Le toucher d'une poignée ne doit ni déplacer la page ni tracer : il n'arrive pas à la surface.
     event.stopPropagation()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    dragging.current = event.pointerId
+    const rect = pageRect(event.currentTarget)
+    dragging.current = {
+      pointerId: event.pointerId,
+      dx: rect ? (event.clientX - rect.left) / rect.width - x : 0,
+      dy: rect ? (event.clientY - rect.top) / rect.height - y : 0,
+    }
   }
 
   const handleMove = (event: PointerEvent<HTMLButtonElement>) => {
-    if (dragging.current !== event.pointerId) return
-    const rect = event.currentTarget.closest('.notes-page')?.getBoundingClientRect()
+    const grab = dragging.current
+    if (grab?.pointerId !== event.pointerId) return
+    const rect = pageRect(event.currentTarget)
     if (!rect) return
-    const px = (event.clientX - rect.left) / rect.width
-    const py = (event.clientY - rect.top) / rect.height
-    if (!lines) return onCorner(corner, px, py)
-    onCorner(corner, snapToLines(px, lines.vertical, SNAP_PX / rect.width), snapToLines(py, lines.horizontal, SNAP_PX / rect.height))
+    onCorner(corner, (event.clientX - rect.left) / rect.width - grab.dx, (event.clientY - rect.top) / rect.height - grab.dy)
   }
 
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -244,7 +253,7 @@ function MarkCells({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
     const [row = 0, column = 0] = key.split(',').map(Number)
     const { top, bottom } = rowBand(grid, row)
     const { left, right } = columnBand(grid, column)
-    return <rect key={key} className="grid-mark" data-cell={key} fill={color} x={left} y={top} width={right - left} height={bottom - top} />
+    return <rect key={key} className="grid-mark" data-cell={key} fill={color} fillOpacity="0.55" x={left} y={top} width={right - left} height={bottom - top} />
   })
 }
 
@@ -343,7 +352,7 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
       </svg>
       {mode === 'track' && (
         <>
-          {/* Le rang et la colonne suivis sont des éléments de la page (pas des tracés du calque SVG) : ils se mélangent à l'image par multiplication, les filets du PDF dessous restent aussi noirs. */}
+          {/* Le rang et la colonne suivis sont des éléments de la page (pas des tracés du calque SVG) : aplats translucides sans mélange de couleurs : les cases colorées et les filets du PDF dessous restent visibles avant, pendant et après leur passage. */}
           <div className="grid-band" style={{ left: pct(box.left), top: pct(band.top), width: pct(box.right - box.left), height: pct(band.bottom - band.top) }} />
           <div className="grid-column" style={{ left: pct(columnX), top: pct(box.top), height: pct(box.bottom - box.top) }} />
         </>
@@ -358,10 +367,10 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
       )}
       {mode === 'manual' && onCorner && (
         <>
-          <Handle corner="topLeft" x={box.left} y={box.top} onCorner={onCorner} lines={lines} />
-          <Handle corner="topRight" x={box.right} y={box.top} onCorner={onCorner} lines={lines} />
-          <Handle corner="bottomLeft" x={box.left} y={box.bottom} onCorner={onCorner} lines={lines} />
-          <Handle corner="bottomRight" x={box.right} y={box.bottom} onCorner={onCorner} lines={lines} />
+          <Handle corner="topLeft" x={box.left} y={box.top} onCorner={onCorner} />
+          <Handle corner="topRight" x={box.right} y={box.top} onCorner={onCorner} />
+          <Handle corner="bottomLeft" x={box.left} y={box.bottom} onCorner={onCorner} />
+          <Handle corner="bottomRight" x={box.right} y={box.bottom} onCorner={onCorner} />
           {onLine && line > 0 && <LineHandle grid={grid} axis={lineAxis} line={line} onLine={onLine} lines={lines} />}
         </>
       )}

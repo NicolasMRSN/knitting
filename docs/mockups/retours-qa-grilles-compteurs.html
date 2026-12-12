@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette — PDF en haut, marqueurs, compteurs liés aux grilles</title>
+<style>
+:root { --bg: #faf6f0; --surface: #fff; --ink: #26222b; --line: #e3dcd2; --primary: #2f5d62; --accent: #d9663f; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+main { max-width: 390px; margin: 0 auto; padding: 8px; display: grid; gap: 7px; }
+details.intro { font-size: .82rem; padding: 8px 10px; border: 1px dashed var(--primary); border-radius: 12px; background: #fff; }
+details.intro summary { font-weight: 700; min-height: 28px; cursor: pointer; }
+details.intro ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 5px; }
+button, input, select { font: inherit; color: var(--ink); }
+button { min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; cursor: pointer; }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.danger { color: #9b2a10; border-color: #e7b4a5; }
+button.armed { background: #9b2a10; color: #fff; border-color: #9b2a10; }
+button:disabled { opacity: .4; }
+.head { display: flex; align-items: center; gap: 6px; }
+.head h1 { margin: 0 auto 0 0; font-size: 1.6rem; }
+.head button { font-size: .85rem; padding: 0 10px; }
+.strip { display: flex; gap: 6px; align-items: center; }
+.strip .docs { font-size: .78rem; padding: 0 8px; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.thumbs { display: flex; gap: 4px; overflow-x: auto; }
+.thumbs button { flex: none; width: 40px; min-width: 40px; font-size: .75rem; }
+.thumbs button[aria-current] { border: 3px solid #d02b3c; }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips button { flex: none; min-height: 38px; border-radius: 99px; font-size: .8rem; padding: 0 12px; white-space: nowrap; }
+.chips button[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; }
+.gridbox { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.gridbox svg { display: block; width: 100%; touch-action: none; cursor: ew-resize; }
+.colbar { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: .9rem; }
+.actions { display: grid; grid-template-columns: 56px 1fr; gap: 8px; }
+.actions button { min-height: 60px; font-size: 1.1rem; }
+.next small { display: block; font-size: .74rem; font-weight: 600; opacity: .92; }
+.counters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tile { padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: .72rem; color: #5b5466; }
+.tile .name { display: block; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; text-align: left; font-size: .72rem; font-weight: 600; color: #5b5466; }
+.tile b { display: block; font-size: 1.35rem; color: var(--ink); }
+.overlay { position: fixed; inset: 0; background: rgba(38,34,43,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 5; }
+.sheet { width: 100%; max-width: 400px; max-height: 88vh; overflow-y: auto; padding: 14px; border-radius: 18px 18px 0 0; background: var(--bg); display: grid; gap: 10px; }
+.sheet h2 { margin: 0; font-size: 1rem; }
+.sheet h3 { margin: 4px 0 0; font-size: .85rem; }
+.sheet p { margin: 0; font-size: .8rem; color: #5b5466; }
+.line { display: flex; align-items: center; gap: 8px; }
+.line > span { margin-right: auto; font-size: .85rem; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.seg button[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .86rem; font-weight: 600; }
+.check input { width: 24px; height: 24px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 9px; padding: 3px; }
+.swatch, .more { width: 40px; height: 40px; min-height: 40px; min-width: 40px; border-radius: 50%; border: 1px solid rgba(0,0,0,.3); padding: 0; }
+.swatch[aria-pressed='true'] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.more { position: relative; background: conic-gradient(#e33, #ec0, #3a3, #0bb, #36c, #a3c, #e33); overflow: hidden; }
+.more::after { content: '＋'; position: absolute; inset: 8px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; pointer-events: none; }
+.more input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.field { display: grid; gap: 4px; font-size: .8rem; font-weight: 600; }
+.field input, .field select { height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <details class="intro" open>
+    <summary>Maquette à valider — 7 points (tout est cliquable)</summary>
+    <ol>
+      <li><b>PDF en haut</b> : bouton « 📘 » à gauche des pages → ajouter, afficher ou retirer un PDF, retirer une grille.</li>
+      <li><b>Colonne</b> : un trait qu’on pose où l’on veut (toucher ou glisser sur la grille). Le numéro de la colonne où il se trouve est en surbrillance. ◀ ▶ le décalent d’une colonne.</li>
+      <li><b>Couleurs</b> : « 🎨 Marqueurs ».</li>
+      <li><b>Rang inversé</b> : dans « 🎨 Marqueurs », avec couleur pair / impair selon le numéro du grand « Rang » en haut.</li>
+      <li><b>Compteurs liés</b> : les trois grilles du devant 🔗 se tricotent sur le même rang : on passe de l'une à l'autre <i>sans</i> appuyer, et un appui compte un seul rang. Chaque grille garde sa place. Régler : retoucher la grille affichée.</li>
+      <li><b>Bouton « Rang suivant »</b> : rang de la grille et rangs déjà tricotés dessus.</li>
+      <li><b>Compteurs liés entre eux 🔗</b> : toucher le nom d’un compteur, puis cocher ceux qui avancent en même temps. Essayez ＋ sur « Aug. droite ».</li>
+    </ol>
+  </details>
+
+  <div class="head">
+    <h1 id="rowTitle"></h1>
+    <button type="button" id="markersButton">🎨 Marqueurs</button>
+    <button type="button" aria-label="Modifier le projet">✎</button>
+    <button type="button" aria-label="Mes projets">☰</button>
+  </div>
+  <div class="strip">
+    <button type="button" class="docs" id="docsButton"></button>
+    <div class="thumbs" id="thumbs" role="group" aria-label="Pages du PDF"></div>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="Grilles"></div>
+  <div class="gridbox"><svg id="grid" viewBox="0 0 370 232" role="img" aria-label="Grille suivie"></svg></div>
+  <div class="colbar">
+    <button type="button" id="colRight" aria-label="Colonne précédente">▶</button>
+    <span id="colName"></span>
+    <button type="button" id="colLeft" aria-label="Colonne suivante">◀</button>
+  </div>
+  <div class="actions">
+    <button type="button" id="prev" aria-label="Rang précédent">−</button>
+    <button type="button" id="next" class="primary next">Rang suivant ＋<small id="nextInfo"></small></button>
+  </div>
+  <div class="line"><span><b>Compteurs</b></span><button type="button" id="addCounter">＋ Compteur</button></div>
+  <div class="counters" id="counters"></div>
+</main>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg'
+const PALETTE = ['#f2b705', '#d9663f', '#7846a0', '#3a78c2', '#2f5d62', '#1f1a24']
+const COLS = 12
+const state = {
+  row: 11, x: 0.71, doc: 'modele', shown: 'a', page: 1,
+  docs: [{ id: 'modele', name: 'Modèle', pages: 4 }, { id: 'grilles', name: 'Grilles', pages: 2 }],
+  grids: [
+    { id: 'a', name: 'Devant droit', rows: 8, done: 10, group: 1 },
+    { id: 'b', name: 'Torsade', rows: 6, done: 10, group: 1 },
+    { id: 'c', name: 'Devant gauche', rows: 4, done: 10, group: 1 },
+    { id: 'd', name: 'Manche', rows: 10, done: 0, group: 0 },
+  ],
+  style: { mode: 'band', rowColor: '#f2b705', columnColor: '#d9663f', filter: '#7846a0', parity: true, odd: '#3a78c2', even: '#d9663f' },
+  counters: [{ name: 'Rangs', kind: 'follow', source: 'all', value: 10, link: 0 }, { name: 'Aug. droite', kind: 'manual', source: 'all', value: 3, link: 1 }, { name: 'Aug. gauche', kind: 'manual', source: 'all', value: 3, link: 1 }, { name: 'Répétitions torsade', kind: 'follow', source: 'b', value: 1, every: 6, link: 0 }],
+  history: [],
+}
+const $ = (id) => document.getElementById(id)
+const h = (tag, attrs = {}, ...kids) => {
+  const node = document.createElement(tag)
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value)
+    else if (value !== false && value !== undefined) node.setAttribute(key, value === true ? '' : value)
+  }
+  node.append(...kids)
+  return node
+}
+const s = (tag, attrs, text) => {
+  const node = document.createElementNS(NS, tag)
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+  if (text !== undefined) node.textContent = text
+  return node
+}
+const grid = (id = state.shown) => state.grids.find((g) => g.id === id)
+const gridRowOf = (g) => (g.done % g.rows) + 1
+/** La colonne sous le trait (colonne 1 à droite) ; `x` va de 0 (bord gauche) à 1. */
+const columnOf = () => COLS - Math.min(COLS - 1, Math.floor(state.x * COLS))
+const together = (g) => (g.group ? state.grids.filter((other) => other.group === g.group) : [g])
+
+function drawGrid() {
+  const svg = $('grid')
+  svg.replaceChildren()
+  const g = grid()
+  if (!g) { svg.append(s('text', { x: 185, y: 116, 'text-anchor': 'middle', 'font-size': 14 }, 'Aucune grille')); return }
+  const rows = g.rows, left = 26, top = 22, w = 336, hgt = 200, cw = w / COLS, rh = hgt / rows
+  const current = gridRowOf(g)
+  const y = top + (rows - current) * rh
+  const seed = g.id.charCodeAt(0)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < COLS; c++) {
+    const n = (r * 7 + c * 3 + seed) % 11
+    if (n < 2) svg.append(s('rect', { x: left + c * cw, y: top + r * rh, width: cw, height: rh, fill: n === 0 ? '#2b2630' : '#c9b8e4' }))
+    else if (n < 4) svg.append(s('circle', { cx: left + (c + .5) * cw, cy: top + (r + .5) * rh, r: Math.min(cw, rh) * .18, fill: '#3b3542' }))
+  }
+  for (let c = 0; c <= COLS; c++) svg.append(s('line', { x1: left + c * cw, x2: left + c * cw, y1: top, y2: top + hgt, stroke: '#8d8594', 'stroke-width': .8 }))
+  for (let r = 0; r <= rows; r++) svg.append(s('line', { x1: left, x2: left + w, y1: top + r * rh, y2: top + r * rh, stroke: '#8d8594', 'stroke-width': .8 }))
+  const style = state.style
+  if (style.mode === 'band') svg.append(s('rect', { x: left, y, width: w, height: rh, fill: style.rowColor, 'fill-opacity': .28, stroke: style.rowColor, 'stroke-width': 2 }))
+  if (style.mode === 'inverted') {
+    const veil = !style.parity ? style.filter : state.row % 2 ? style.odd : style.even
+    if (y > top) svg.append(s('rect', { x: left, y: top, width: w, height: y - top, fill: veil, 'fill-opacity': .38 }))
+    if (y + rh < top + hgt) svg.append(s('rect', { x: left, y: y + rh, width: w, height: top + hgt - y - rh, fill: veil, 'fill-opacity': .38 }))
+  }
+  const x = left + state.x * w
+  const column = columnOf()
+  svg.append(s('line', { x1: x, x2: x, y1: top - 2, y2: top + hgt, stroke: style.columnColor, 'stroke-width': 3 }))
+  svg.append(s('circle', { cx: x, cy: top + hgt + 1, r: 7, fill: style.columnColor, stroke: '#fff', 'stroke-width': 2 }))
+  for (let c = 0; c < COLS; c++) {
+    const number = COLS - c, cx = left + (c + .5) * cw
+    if (number === column) svg.append(s('rect', { x: cx - 11, y: 4, width: 22, height: 16, rx: 8, fill: style.columnColor }))
+    svg.append(s('text', { x: cx, y: 16, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 800, fill: number === column ? '#fff' : '#5b5466' }, number))
+  }
+  for (let r = 0; r < rows; r++) {
+    const number = rows - r
+    svg.append(s('text', { x: 20, y: top + (r + .5) * rh + 4, 'text-anchor': 'end', 'font-size': 11, 'font-weight': 800, fill: number === current ? '#1f1a24' : '#8d8594' }, number))
+  }
+}
+
+function render() {
+  const g = grid()
+  $('rowTitle').textContent = `Rang ${state.row}`
+  const doc = state.docs.find((d) => d.id === state.doc)
+  $('docsButton').textContent = doc ? `📘 ${doc.name} ▾` : '📘 ＋ PDF'
+  $('thumbs').replaceChildren(...Array.from({ length: doc ? doc.pages : 0 }, (_, i) =>
+    h('button', { type: 'button', 'aria-current': state.page === i + 1, onclick: () => { state.page = i + 1; render() } }, String(i + 1))))
+  $('chips').replaceChildren(
+    ...state.grids.map((item) => h('button', { type: 'button', 'aria-pressed': String(item.id === state.shown), onclick: () => (item.id === state.shown ? gridSheet() : ((state.shown = item.id), render())) }, `${item.group ? '🔗 ' : ''}${item.name}`)),
+    h('button', { type: 'button', 'aria-label': 'Ajouter une grille' }, '＋ Grille'))
+  drawGrid()
+  $('colName').textContent = `Colonne ${columnOf()} / ${COLS}`
+  $('nextInfo').textContent = g ? `${g.name} : rang ${gridRowOf(g)} / ${g.rows} · ${g.done} tricoté${g.done > 1 ? 's' : ''}` : ''
+  $('prev').disabled = state.row <= 1
+  $('counters').replaceChildren(...state.counters.map((c) => {
+    const source = c.source === 'all' ? 'tout le projet' : (grid(c.source)?.name ?? 'grille retirée')
+    const title = h('button', { type: 'button', class: 'name', onclick: () => counterSheet(c) }, `${c.link ? '🔗 ' : ''}${c.name} · ${c.kind === 'manual' ? 'à la main' : source}`)
+    if (c.kind !== 'manual') return h('div', { class: 'tile' }, title, h('b', {}, String(c.value)))
+    const step = (by) => { bump([c], by); render() }
+    return h('div', { class: 'tile' }, title, h('b', {}, String(c.value)),
+      h('button', { type: 'button', 'aria-label': `${c.name} : moins`, onclick: () => step(-1) }, '−'), ' ',
+      h('button', { type: 'button', 'aria-label': `${c.name} : plus`, onclick: () => step(1) }, '＋'))
+  }))
+}
+
+const linked = (counter) => (counter.link ? state.counters.filter((c) => c.link === counter.link) : [counter])
+const bump = (movers, step) => new Set(movers.flatMap(linked)).forEach((c) => { c.value = Math.max(0, c.value + step) })
+function join(all, key, first, second, on) {
+  if (on) {
+    const group = first[key] || second[key] || Math.max(0, ...all.map((item) => item[key])) + 1
+    const merged = [first[key], second[key]].filter(Boolean)
+    all.forEach((item) => { if (merged.includes(item[key])) item[key] = group })
+    first[key] = second[key] = group
+  } else second[key] = 0
+  all.forEach((item) => { if (item[key] && all.filter((o) => o[key] === item[key]).length < 2) item[key] = 0 })
+}
+const setLink = (counter, other, on) => join(state.counters, 'link', counter, other, on)
+const linkBoxes = (isOn, toggle, others) => [
+  h('h3', {}, 'Avance en même temps que (nouveau)'),
+  ...others.map((other) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: isOn(other), onchange: (event) => toggle(other, event.target.checked) }), other.name)),
+  h('p', {}, 'Dans les deux sens : quand l’un monte ou descend, les autres aussi, d’un seul cran.'),
+]
+function counterSheet(counter) {
+  sheet(`Compteur : ${counter.name}`, (again) => linkBoxes(
+    (other) => counter.link !== 0 && other.link === counter.link,
+    (other, on) => { setLink(counter, other, on); again() },
+    state.counters.filter((c) => c !== counter)))
+}
+const counterDelta = (counter, moved, step) => {
+  if (counter.kind === 'manual') return 0
+  if (counter.source !== 'all' && !moved.includes(counter.source)) return 0
+  if (!counter.every) return step
+  const done = grid(counter.source)?.done ?? 0
+  // Calculé après l’avance, ou avant le retour : dans les deux cas, la boucle vient de se boucler quand le compte tombe juste.
+  return done % counter.every === 0 ? step : 0
+}
+$('next').addEventListener('click', () => {
+  const g = grid()
+  const moved = g ? together(g) : []
+  state.row += 1
+  moved.forEach((item) => { item.done += 1 })
+  const ids = moved.map((item) => item.id)
+  bump(state.counters.filter((c) => counterDelta(c, ids, 1) !== 0), 1)
+  state.history.push(ids)
+  render()
+})
+$('prev').addEventListener('click', () => {
+  if (state.row <= 1) return
+  const ids = state.history.pop() ?? (grid() ? together(grid()).map((item) => item.id) : [])
+  bump(state.counters.filter((c) => counterDelta(c, ids, -1) !== 0), -1)
+  state.row -= 1
+  ids.forEach((id) => { const item = grid(id); if (item && item.done > 0) item.done -= 1 })
+  render()
+})
+/** Décale le trait d'une colonne en gardant sa place dans la case. */
+const shift = (step) => { const next = state.x + step / COLS; if (next >= 0 && next <= 1) state.x = next; render() }
+$('colLeft').addEventListener('click', () => shift(-1))
+$('colRight').addEventListener('click', () => shift(1))
+const place = (event) => {
+  const box = $('grid').getBoundingClientRect()
+  const inView = ((event.clientX - box.left) / box.width) * 370
+  state.x = Math.min(1, Math.max(0, (inView - 26) / 336))
+  render()
+}
+$('grid').addEventListener('pointerdown', (event) => { $('grid').setPointerCapture?.(event.pointerId); place(event) })
+$('grid').addEventListener('pointermove', (event) => { if (event.buttons) place(event) })
+
+let close = () => {}
+function sheet(title, build) {
+  close()
+  const body = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title })
+  const layer = h('div', { class: 'overlay', onclick: (event) => { if (event.target === layer) close() } }, body)
+  const paint = () => body.replaceChildren(h('div', { class: 'line' }, h('span', {}, h('b', {}, title)), h('button', { type: 'button', onclick: () => close() }, 'Fermer')), ...build(() => { render(); paint() }))
+  close = () => { layer.remove(); render() }
+  paint()
+  document.body.append(layer)
+}
+const armed = (label, question, action) => h('button', { type: 'button', class: 'danger', onclick: (event) => {
+  const button = event.currentTarget
+  if (button.classList.contains('armed')) return action()
+  button.classList.add('armed')
+  button.textContent = question
+} }, label)
+const swatches = (key, label, again) => [
+  h('h3', {}, label),
+  h('div', { class: 'swatches', role: 'group', 'aria-label': label },
+    ...[...new Set([...PALETTE, state.style[key]])].map((color) => h('button', { type: 'button', class: 'swatch', style: `background:${color}`, 'aria-label': `${label} ${color}`, 'aria-pressed': String(state.style[key] === color), onclick: () => { state.style[key] = color; again() } })),
+    h('span', { class: 'more' }, h('input', { type: 'color', value: state.style[key], 'aria-label': `${label} : autre couleur`, onchange: (event) => { state.style[key] = event.target.value; again() } }))),
+]
+const segmented = (key, options, again) => h('div', { class: 'seg' }, ...options.map(([value, label]) => h('button', { type: 'button', 'aria-pressed': String(state.style[key] === value), onclick: () => { state.style[key] = value; again() } }, label)))
+
+$('markersButton').addEventListener('click', () => sheet('🎨 Marqueurs', (again) => {
+  const style = state.style
+  const out = [h('h3', {}, 'Marqueur de rang'), segmented('mode', [['band', 'Surligné'], ['inverted', 'Inversé'], ['off', 'Masqué']], again)]
+  if (style.mode === 'band') out.push(...swatches('rowColor', 'Couleur du rang', again))
+  if (style.mode === 'inverted') {
+    out.push(h('p', {}, 'Le rang en cours reste nu, le reste est voilé.'))
+    out.push(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: style.parity, onchange: (event) => { style.parity = event.target.checked; again() } }), 'Changer de couleur : rang pair / impair'))
+    if (style.parity) out.push(...swatches('odd', `Voile des rangs impairs${state.row % 2 ? ' (en ce moment)' : ''}`, again), ...swatches('even', `Voile des rangs pairs${state.row % 2 ? '' : ' (en ce moment)'}`, again))
+    else out.push(...swatches('filter', 'Couleur du voile', again))
+  }
+  out.push(...swatches('columnColor', 'Couleur de la colonne', again))
+  return out
+}))
+
+$('docsButton').addEventListener('click', () => sheet('📘 Documents et grilles', (again) => [
+  h('h3', {}, 'PDF du patron'),
+  ...state.docs.map((doc) => h('div', { class: 'line' }, h('span', {}, `${doc.name} · ${doc.pages} p.`),
+    h('button', { type: 'button', disabled: doc.id === state.doc, onclick: () => { state.doc = doc.id; state.page = 1; again() } }, doc.id === state.doc ? 'Affiché' : 'Afficher'),
+    armed('Retirer', 'Sûr ?', () => { state.docs = state.docs.filter((d) => d !== doc); if (state.doc === doc.id) { state.doc = state.docs[0]?.id; state.page = 1 } again() }))),
+  h('p', {}, 'Retirer un PDF retire aussi ses grilles, ses notes et ses gribouillis. Le fichier d’origine reste sur le téléphone.'),
+  h('button', { type: 'button', class: 'primary', onclick: () => { const id = `doc${Date.now()}`; state.docs.push({ id, name: `PDF ${state.docs.length + 1}`, pages: 3 }); state.doc = id; state.page = 1; again() } }, '＋ Ajouter un PDF'),
+  h('h3', {}, 'Grilles'),
+  ...state.grids.map((item) => h('div', { class: 'line' }, h('span', {}, `${item.name} · ${item.rows} rangs`),
+    armed('Retirer', 'Sûr ?', () => { state.grids = state.grids.filter((other) => other !== item); if (state.shown === item.id) state.shown = state.grids[0]?.id; again() }))),
+]))
+
+const setGroup = (g, other, on) => join(state.grids, 'group', g, other, on)
+const stepper = (label, value, change) => h('div', { class: 'line' }, h('span', {}, label),
+  h('button', { type: 'button', 'aria-label': `${label} : moins`, onclick: () => change(-1) }, '−'), h('b', {}, String(value)),
+  h('button', { type: 'button', 'aria-label': `${label} : plus`, onclick: () => change(1) }, '＋'))
+
+function gridSheet() {
+  const g = grid()
+  sheet(`Grille : ${g.name}`, (again) => [
+    h('h3', {}, 'Se tricote sur les mêmes rangs que'),
+    ...state.grids.filter((other) => other !== g).map((other) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: g.group !== 0 && other.group === g.group, onchange: (event) => { setGroup(g, other, event.target.checked); again() } }), other.name)),
+    h('p', {}, 'Grilles cochées : un seul appui sur « Rang suivant » les avance toutes et compte un seul rang.'),
+    h('h3', {}, 'Corriger ma place (sans toucher au grand « Rang »)'),
+    stepper('Rang de la grille', gridRowOf(g), (step) => { const next = gridRowOf(g) + step; if (next >= 1 && next <= g.rows) g.done += step; again() }),
+    stepper('Rangs tricotés ici', g.done, (step) => { g.done = Math.max(0, g.done + step); again() }),
+    h('div', { class: 'seg' }, h('button', { type: 'button' }, 'Renommer'), h('button', { type: 'button' }, 'Régler le cadre'),
+      armed('Retirer la grille', 'Sûr ?', () => { state.grids = state.grids.filter((other) => other !== g); state.shown = state.grids[0]?.id; close() })),
+  ])
+}
+
+$('addCounter').addEventListener('click', () => {
+  const draft = { name: '', kind: 'manual', source: 'all', links: new Set() }
+  sheet('Nouveau compteur', (again) => {
+    const name = h('input', { type: 'text', value: draft.name, placeholder: 'ex. Diminuer des 2 côtés', maxlength: '40', oninput: (event) => { draft.name = event.target.value } })
+    const source = h('select', { onchange: (event) => { draft.source = event.target.value } },
+      h('option', { value: 'all', selected: draft.source === 'all' }, 'Tout le projet'), ...state.grids.map((g) => h('option', { value: g.id, selected: draft.source === g.id }, g.name)))
+    const kinds = [['manual', 'Quand j’appuie'], ['follow', 'Avec chaque rang'], ['rule', 'Tous les N rangs']]
+    const extra = draft.kind === 'follow' ? [h('label', { class: 'field' }, 'Boucle de (rangs, optionnel)', h('input', { type: 'number' }))]
+      : draft.kind === 'rule' ? [h('label', { class: 'field' }, 'Tous les (rangs)', h('input', { type: 'number', value: '4' })), h('label', { class: 'field' }, 'Combien de fois', h('input', { type: 'number', value: '10' }))] : []
+    return [
+      h('label', { class: 'field' }, 'Nom', name),
+      h('h3', {}, 'Quand monte-t-il ? (comme aujourd’hui)'),
+      ...kinds.map(([kind, label]) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'kind', checked: draft.kind === kind, onchange: () => { draft.kind = kind; again() } }), label)),
+      ...extra,
+      ...(draft.kind === 'manual' ? [] : [h('label', { class: 'field' }, 'Compte les rangs de (nouveau)', source)]),
+      ...linkBoxes((other) => draft.links.has(other), (other, on) => { if (on) draft.links.add(other); else draft.links.delete(other) }, state.counters),
+      h('button', { type: 'button', class: 'primary', onclick: () => {
+        const counter = { name: draft.name.trim() || 'Compteur', kind: draft.kind, source: draft.source, value: 0, link: 0 }
+        const others = [...draft.links]
+        state.counters.push(counter)
+        others.forEach((other) => setLink(other, counter, true))
+        close()
+      } }, 'Ajouter'),
+    ]
+  })
+})
+
+render()
+</script>
+</body>
+</html>

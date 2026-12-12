@@ -10,16 +10,16 @@ Application web progressive, **local-first et hors ligne**, qui joue le rôle de
 | Projet | `Project` | Instance d'un patron avec son état. Un patron → N projets |
 | Rang / colonne | `rowPointer` / `stitchPointer` | Le program counter. Colonne = ligne glissable, persistante d'un rang à l'autre |
 | Grille / légende | `Chart` / `Legend` | Matrice de symboles / table symbole → opération |
-| Marqueur de rang | `RowMarker` | Mode `highlight` ou `inverted` (assombrit tout sauf le rang) |
+| Marqueur de rang | `RowMarker` | Mode `band` (surligné), `inverted` (voile tout sauf le rang) ou `off` ; couleurs au choix, voile alterné rang pair / impair (`Project.markerStyle`, ADR-0013) |
 | Marqueur magique (🪄) | `MagicMarker` | Symbole + couleur nommée : colore toutes les cases identiques, nombres sur les suites > 3 (ADR-0009). Annotation du Projet, ≠ `RowMarker` |
-| Compteur | `Counter` (`manual` / `follow` / `rule`) | Créé à la main : un nom + « quand il monte » (ADR-0006) |
+| Compteur | `Counter` (`manual` / `follow` / `rule`) | Créé à la main : un nom + « quand il monte » (ADR-0006) ; peut ne compter que les rangs d'une grille (`gridId`) et avancer avec d'autres (`link`, ADR-0013) |
 | Mise en forme, « en même temps » | `Counter` de `kind: 'rule'` | « tous les N rangs, K fois », dérivé du rang courant |
 | Motif / répétitions | `Counter` de `kind: 'follow'` avec `every` | Boucle de N rangs + compte des répétitions |
 | Tricot mystère | `PatternDocument[]` | PDF ajoutés au fil des semaines |
 | Capture de zone, « note » | `Clip` | Zone d'une page du PDF (coordonnées normalisées 0–1), affichée à la place de la page dans les notes ; ni image ni copie du PDF (ADR-0003) |
 | Gribouillis | `Stroke` | Trait à main levée sur une page du PDF (coordonnées normalisées 0–1, palette fermée, gomme au trait) ; couche à part, même pour une capture (ADR-0003) ; chaque trait appartient à une `zone` (`'zone'` = fenêtre de la grille, `'notes'` = aperçu du bas) et ne s'affiche que là ; en zone `'zone'` il porte aussi le `gridId` de sa grille (ADR-0012) |
 | Patron écrit, section | `hasChart: false`, `Section` | Projet sans grille : un seul rang sur la somme des rangs des sections (facultatif : sans total, le rang se compte sans fin), qui ne servent qu'à dire où l'on en est (ADR-0011, ADR-0012) |
-| Grille du PDF | `PageGrid` (`Project.pageGrids`, une suivie : `activeGridId`) | Diagramme repéré sur une page du PDF d'un patron écrit, plusieurs possibles : cadre en fractions de la page, colonnes, rangs (rang 1 en bas, colonne 1 à droite), lignes déplaçables une à une (`columnCuts`/`rowCuts`), cases colorées à la main ou par reconnaissance des cases semblables (`marks`, 🪄). Le PDF reste l'image : on surligne le rang et marque la colonne, sans reconnaître les symboles. Détection = proposition, validée ou corrigée à la main (ADR-0007, ADR-0012) |
+| Grille du PDF | `PageGrid` (`Project.pageGrids`, une suivie : `activeGridId`) | Diagramme repéré sur une page du PDF d'un patron écrit, plusieurs possibles : cadre en fractions de la page, colonnes, rangs (rang 1 en bas, colonne 1 à droite), lignes déplaçables une à une (`columnCuts`/`rowCuts`), cases colorées à la main ou par reconnaissance des cases semblables (`marks`, 🪄). Le PDF reste l'image : on surligne le rang et marque la colonne, sans reconnaître les symboles. Détection = proposition, validée ou corrigée à la main (ADR-0007, ADR-0012). Chaque grille garde sa place (`done`) ; des grilles liées (`link`) se tricotent sur les mêmes rangs (ADR-0013) |
 | Lecture | `Project.reading` | Où l'on en est dans les PDF : PDF, page et capture regardés, retrouvés à la réouverture du projet. Écrite dès que le PDF est ouvert ; un PDF disparu est ignoré |
 
 ## Stack (voir `docs/adr/`)

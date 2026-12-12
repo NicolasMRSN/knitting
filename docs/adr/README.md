@@ -16,3 +16,4 @@ Format : [Nygard](https://cognitect.com/blog/2011/11/15/documenting-architecture
 | [0010](0010-pwa-hors-ligne-et-mises-a-jour.md) | PWA hors ligne, mises à jour sur demande | accepted | 2026-12-03 |
 | [0011](0011-patron-ecrit-sections.md) | Patron écrit, sans grille : sections sur un seul compteur de rang | accepted | 2026-12-04 |
 | [0012](0012-plusieurs-grilles-coloriage-rangs-facultatifs.md) | Plusieurs grilles par patron écrit, coloriage à la main, rangs sans total | accepted | 2026-12-09 |
+| [0013](0013-grilles-et-compteurs-lies-place-par-grille.md) | Grilles et compteurs liés, place propre à chaque grille, marqueurs au choix | accepted | 2026-12-12 |

@@ -1,7 +1,7 @@
 # ADR-0012 : Plusieurs grilles par patron écrit, coloriage à la main, rangs sans total
 
 **Date** : 2026-12-09
-**Status** : accepted
+**Status** : accepted (la règle « suivre une grille repart de son rang 1 » est remplacée par l'[ADR-0013](0013-grilles-et-compteurs-lies-place-par-grille.md))
 **Deciders** : Nicolas M.
 
 ## Context

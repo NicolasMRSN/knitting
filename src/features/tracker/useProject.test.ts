@@ -2,7 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryProjectRepository } from '../../data/memoryProjectRepository'
-import { createProject, type Project, type ProjectRepository } from '../../domain/projects'
+import { createPageGrid } from '../../domain/pagegrid'
+import { addPageGrid, createProject, createWrittenProject, linkPageGrids, type Project, type ProjectRepository } from '../../domain/projects'
 import { createDemoProject } from '../chart/demoChart'
 import { useProject } from './useProject'
 
@@ -75,6 +76,20 @@ describe('useProject', () => {
     expect(result.current.project?.tracker.row).toBe(2)
     await waitFor(async () => expect((await repository.get('p1'))?.tracker.row).toBe(2))
     expect((await repository.get('p1'))?.updatedAt).toBe(5000)
+  })
+
+  it('avance aussi la grille suivie et ses grilles liées, en un seul rang (retour QA du 12 déc.)', async () => {
+    const repository = new MemoryProjectRepository()
+    const shape = { documentId: 'd1', page: 1, box: { left: 0, top: 0, right: 1, bottom: 1 }, columns: 10, rows: 8 }
+    let project = createWrittenProject({ id: 'w1', name: 'Gilet', sections: [], now: 1000 })
+    project = addPageGrid(project, createPageGrid({ ...shape, id: 'a', name: 'Devant' }), 1000)
+    project = addPageGrid(project, createPageGrid({ ...shape, id: 'b', name: 'Torsade' }), 1000)
+    await repository.save(linkPageGrids(project, 'a', 'b', true, 1000))
+    const { result } = setup(repository)
+    await ready(result)
+    act(() => result.current.dispatch({ type: 'NEXT_ROW' }))
+    expect(result.current.project?.tracker.row).toBe(2)
+    await waitFor(async () => expect((await repository.get('w1'))?.pageGrids?.map((grid) => grid.done)).toEqual([1, 1]))
   })
 
   it('enregistre les réglages (mode du marqueur de rang)', async () => {

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, PatternDocument, Stroke } from '../domain/documents'
 import { MARK_COLORS, createPageGrid } from '../domain/pagegrid'
-import { addPageGrid, createProject, createWrittenProject, setReading, toggleGridMark, type Project } from '../domain/projects'
+import {
+  addPageGrid,
+  createProject,
+  createWrittenProject,
+  linkPageGrids,
+  setMarkerStyle,
+  setReading,
+  toggleGridMark,
+  trackProject,
+  type Project,
+} from '../domain/projects'
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
@@ -78,7 +88,7 @@ describe('serializeBackup / parseBackup', () => {
 
   it("marque le fichier : format, version et date d'export", () => {
     const parsed = JSON.parse(serializeBackup([base], 5000))
-    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 4, exportedAt: 5000 })
+    expect(parsed).toMatchObject({ format: 'knitting-backup', version: 5, exportedAt: 5000 })
   })
 
   it('exporte une liste vide sans erreur', () => {
@@ -390,7 +400,9 @@ describe('grilles repérées sur le PDF', () => {
     ['sans PDF', { documentId: '' }],
     ['une page 0', { page: 0 }],
     ['sans identifiant', { id: '' }],
-    ['un rang de départ 0', { startRow: 0 }],
+    ['un ancien rang de départ 0', { startRow: 0 }],
+    ['des rangs tricotés négatifs', { done: -1 }],
+    ['des rangs tricotés démesurés', { done: 10_000_000 }],
     ['une case hors grille', { marks: { '9,1': MARK_COLORS[0] } }],
     ['une couleur hors palette', { marks: { '1,1': 'url(http://x)' } }],
     ['des lignes de colonnes en nombre faux', { columnCuts: [0.5] }],
@@ -436,8 +448,67 @@ describe('grilles repérées sur le PDF', () => {
     const parsed = parseBackup(envelope({ version: 3, projects: [legacy] }))
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.projects[0]).not.toHaveProperty('pageGrid')
-    expect(parsed.projects[0]?.pageGrids).toMatchObject([{ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, startRow: 1 }])
+    expect(parsed.projects[0]?.pageGrids).toMatchObject([{ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, done: 0 }])
     expect(parsed.projects[0]?.activeGridId).toBe(parsed.projects[0]?.pageGrids?.[0]?.id)
+  })
+
+  it('donne une place aux grilles d’une sauvegarde v4 : la suivie garde son rang, les autres repartent de 0', () => {
+    const old = {
+      ...withGrids,
+      tracker: { ...withGrids.tracker, row: 20 },
+      pageGrids: withGrids.pageGrids?.map((grid) => {
+        const stored: Record<string, unknown> = { ...grid, startRow: grid.id === 'a' ? 13 : 5 }
+        delete stored.done
+        return stored
+      }),
+    }
+    const parsed = parseBackup(envelope({ version: 4, projects: [old] }))
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.projects[0]?.pageGrids?.map((grid) => grid.done)).toEqual([7, 0])
+    expect(parsed.projects[0]?.pageGrids?.[0]).not.toHaveProperty('startRow')
+  })
+})
+
+describe('sauvegarde v5 : grilles liées, compteurs liés, curseur et couleurs (rien n’est perdu à l’aller-retour)', () => {
+  const box = { left: 0.1, top: 0.1, right: 0.9, bottom: 0.5 }
+  const grid =(id: string) => createPageGrid({ id, name: id, documentId: 'd1', page: 1, box, columns: 10, rows: 8 })
+  const rich = (() => {
+    let project = createWrittenProject({ id: 'w1', name: 'Pull', sections: [], now: 1000 })
+    project = addPageGrid(addPageGrid(project, grid('a'), 2000), grid('b'), 2000)
+    project = linkPageGrids(project, 'a', 'b', true, 2000)
+    const events = [
+      { type: 'ADD_COUNTER', counter: { id: 'm', name: 'Mailles', kind: 'manual', startRow: 1, value: 0 } },
+      { type: 'ADD_COUNTER', counter: { id: 'r', name: 'Diminuer', kind: 'rule', startRow: 1, every: 6, times: 2, gridId: 'b' } },
+      { type: 'LINK_COUNTERS', id: 'm', other: 'r', linked: true },
+      { type: 'INCREMENT', id: 'm' },
+      { type: 'NEXT_ROW' },
+      { type: 'SET_COLUMN', stitch: 3, offset: 0.25 },
+      { type: 'NEXT_ROW' },
+      { type: 'PREV_ROW' },
+    ] as const
+    for (const event of events) project = trackProject(project, event, 3000)
+    return setMarkerStyle(project, { rowColor: '#112233', parity: true }, 4000)
+  })()
+
+  it('relit tout tel quel, y compris un rang de départ négatif et le journal des rangs', () => {
+    expect(rich.tracker.counters[1]).toMatchObject({ startRow: -5 })
+    expect(rich.tracker.trail).toEqual({ '1': { grids: ['a', 'b'], pushed: [], held: [] } })
+    expect(rich.tracker.redo?.['2']).toMatchObject({ shown: ['a', 'b'] })
+    expect(rich.tracker.taps).toEqual([{ step: 1, moved: ['m', 'r'] }])
+    expect(parseBackup(serializeBackup([rich], 5000))).toEqual({ ok: true, projects: [rich], documents: [], clips: [], strokes: [] })
+  })
+
+  it.each([
+    ['une couleur de marqueur qui n’est pas un code (url(…) = requête réseau)', { markerStyle: { ...rich.markerStyle, rowColor: 'url(http://x)' } }],
+    ['un curseur hors de sa case', { tracker: { ...rich.tracker, stitchOffset: 2 } }],
+    ['un journal mal formé', { tracker: { ...rich.tracker, trail: { '1': { grids: 'a' } } } }],
+    ['des milliers de compteurs (chaque rang les compare deux à deux)', { tracker: { ...rich.tracker, counters: Array.from({ length: 501 }, (_, i) => ({ id: `c${i}`, name: 'x', kind: 'manual', startRow: 1, value: 0 })) } }],
+    ['un journal démesuré', { tracker: { ...rich.tracker, trail: Object.fromEntries(Array.from({ length: 20_001 }, (_, i) => [String(i), { grids: [], pushed: [], held: [] }])) } }],
+    ['une ligne de journal démesurée', { tracker: { ...rich.tracker, trail: { '1': { grids: [], pushed: Array.from({ length: 501 }, () => 'x'), held: [] } } } }],
+    ['une liste de gestes démesurée', { tracker: { ...rich.tracker, taps: Array.from({ length: 101 }, () => ({ step: 1, moved: [] })) } }],
+    ['des centaines de grilles', { pageGrids: [...(rich.pageGrids ?? []), ...Array.from({ length: 199 }, (_, i) => ({ ...rich.pageGrids?.[1], id: `g${i}` }))] }],
+  ])('refuse %s', (_name, change) => {
+    expect(parseBackup(envelope({ projects: [{ ...rich, ...change }] })).ok).toBe(false)
   })
 })
 

@@ -124,7 +124,8 @@ describe('<ChartView />', () => {
     expect(onSelectColumn).not.toHaveBeenCalled()
     act(() => vi.advanceTimersByTime(300))
     // x = 95 + 840 = 935 → 32e case depuis la gauche → colonne 40 - 31 = 9
-    expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(9)
+    // Le trait se pose là où l'on a touché, dans la case.
+    expect(onSelectColumn).toHaveBeenCalledExactlyOnceWith(9, expect.any(Number))
   })
 
   describe("mode édition des marqueurs (onTapCell)", () => {
@@ -269,12 +270,12 @@ describe('<ChartView />', () => {
       const { onSelectColumn } = setup()
       const slider = screen.getByRole('slider')
       fireEvent.pointerDown(slider, { pointerId: 1, clientX: 95, clientY: 10 })
-      expect(onSelectColumn).toHaveBeenLastCalledWith(9)
+      expect(onSelectColumn).toHaveBeenLastCalledWith(9, expect.any(Number))
       fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
       expect(onSelectColumn).toHaveBeenCalledTimes(1) // pas de capture : un survol ne déplace rien
       slider.hasPointerCapture = () => true
       fireEvent.pointerMove(slider, { pointerId: 1, clientX: 200, clientY: 10 })
-      expect(onSelectColumn).toHaveBeenLastCalledWith(6)
+      expect(onSelectColumn).toHaveBeenLastCalledWith(6, expect.any(Number))
     })
   })
 
@@ -340,10 +341,24 @@ describe('<ChartView />', () => {
       expect(container.querySelector('line.sym-stroke')).not.toBeNull()
     })
 
-    it('mode inversé : assombrit tout sauf le rang', () => {
-      const { container } = setup({ mode: 'inverted' })
-      expect(container.querySelector('.row-dim')).not.toBeNull()
-      expect(container.querySelector('.row-highlight.inverted')).not.toBeNull()
+    it('mode inversé : voile tout sauf le rang, laissé nu', () => {
+      const { container } = setup({ mode: 'inverted', colors: { row: '#f2b705', column: '#d9663f', veil: '#3a78c2' } })
+      expect(container.querySelector<SVGElement>('.row-dim')?.style.fill).toBe('rgba(58, 120, 194, 0.38)')
+      expect(container.querySelector('.row-highlight')).toBeNull()
+    })
+
+    it('trace la colonne d’un trait posé librement, de la couleur choisie, sans la teinter', () => {
+      const { container } = setup({ offset: 0.25, colors: { row: '#f2b705', column: '#2f5d62', veil: '#7846a0' } })
+      const line = container.querySelector<SVGElement>('.col-line')
+      // Colonne 1 : de 1170 à 1200 ; au quart.
+      expect(line?.getAttribute('x1')).toBe('1177.5')
+      expect(line?.style.stroke).toBe('rgb(47, 93, 98)')
+      expect(container.querySelector('.col-band')).toBeNull()
+    })
+
+    it('surligne le rang à la couleur choisie', () => {
+      const { container } = setup({ colors: { row: '#3a78c2', column: '#2f5d62', veil: '#7846a0' } })
+      expect(container.querySelector<SVGElement>('.row-highlight')?.style.stroke).toBe('rgb(58, 120, 194)')
     })
 
     it('mode « aucun » : pas de surlignage du rang, quadrillage conservé', () => {

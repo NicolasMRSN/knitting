@@ -31,26 +31,80 @@ describe('<GridOverlay />', () => {
     expect(Number.parseFloat(band?.style.height ?? '')).toBeCloseTo(5)
     expect(Number.parseFloat(band?.style.left ?? '')).toBeCloseTo(10)
     expect(Number.parseFloat(band?.style.width ?? '')).toBeCloseTo(80)
-    // Colonne 1 : à droite du cadre, toute la largeur de la colonne, sur toute la hauteur du cadre.
-    const column = container.querySelector<HTMLElement>('.grid-column')
-    expect(Number.parseFloat(column?.style.left ?? '')).toBeCloseTo(82)
-    expect(Number.parseFloat(column?.style.width ?? '')).toBeCloseTo(8)
-    expect(Number.parseFloat(column?.style.top ?? '')).toBeCloseTo(20)
-    expect(Number.parseFloat(column?.style.height ?? '')).toBeCloseTo(40)
+    // Colonne 1 : à droite du cadre ; le trait est au milieu de la case, sur toute la hauteur du cadre.
+    const cursor = container.querySelector<HTMLElement>('.grid-cursor')
+    expect(Number.parseFloat(cursor?.style.left ?? '')).toBeCloseTo(86)
+    expect(Number.parseFloat(cursor?.style.top ?? '')).toBeCloseTo(20)
+    expect(Number.parseFloat(cursor?.style.height ?? '')).toBeCloseTo(40)
     expect(container.querySelector('.grid-lines')).not.toBeInTheDocument()
+  })
+
+  describe('marqueurs au choix (retour QA du 12 déc.)', () => {
+    const colors = { row: '#3a78c2', column: '#2f5d62', veil: '#7846a0' }
+    const track = (props: Partial<React.ComponentProps<typeof GridOverlay>> = {}) =>
+      renderInPage(<GridOverlay {...grid} mode="track" row={3} column={2} numbered colors={colors} {...props} />)
+    const at = (container: HTMLElement, selector: string) => container.querySelector<HTMLElement>(selector)
+
+    it('pose le trait de colonne où on l’a laissé dans la case, sans teinter la colonne', () => {
+      const { container } = track({ offset: 0.25 })
+      // Colonne 2 : de 0,74 à 0,82 ; au quart : 0,76.
+      expect(Number.parseFloat(at(container, '.grid-cursor')?.style.left ?? '')).toBeCloseTo(76)
+      expect(at(container, '.grid-cursor')?.style.background).toBe('rgb(47, 93, 98)')
+      expect(at(container, '.grid-column')).not.toBeInTheDocument()
+    })
+
+    it('met en surbrillance le numéro de la colonne où se trouve le trait, même dans une grille serrée', () => {
+      const { container } = track({ columns: 60, column: 37 })
+      const current = container.querySelectorAll('.grid-column-number.current')
+      expect(current).toHaveLength(1)
+      expect(current[0]).toHaveTextContent('37')
+      expect((current[0] as HTMLElement).style.background).toBe('rgb(47, 93, 98)')
+    })
+
+    it('surligne le rang à la couleur choisie', () => {
+      const { container } = track()
+      expect(at(container, '.grid-band')?.style.background).toBe('rgba(58, 120, 194, 0.22)')
+      expect(at(container, '.grid-band')?.style.outlineColor).toBe('rgb(58, 120, 194)')
+      expect(at(container, '.grid-veil')).not.toBeInTheDocument()
+    })
+
+    it('inversé : laisse le rang en cours nu et voile le reste, au-dessus et au-dessous', () => {
+      const { container } = track({ rowMode: 'inverted' })
+      expect(at(container, '.grid-band')).not.toBeInTheDocument()
+      const veils = [...container.querySelectorAll<HTMLElement>('.grid-veil')]
+      expect(veils).toHaveLength(2)
+      // Rang 3 : de 0,45 à 0,5 ; cadre de 0,2 à 0,6.
+      expect(Number.parseFloat(veils[0]?.style.top ?? '')).toBeCloseTo(20)
+      expect(Number.parseFloat(veils[0]?.style.height ?? '')).toBeCloseTo(25)
+      expect(Number.parseFloat(veils[1]?.style.top ?? '')).toBeCloseTo(50)
+      expect(Number.parseFloat(veils[1]?.style.height ?? '')).toBeCloseTo(10)
+      expect(veils[0]?.style.background).toBe('rgba(120, 70, 160, 0.38)')
+    })
+
+    it('inversé : au rang 1, rien à voiler en dessous', () => {
+      const { container } = track({ rowMode: 'inverted', row: 1 })
+      expect(container.querySelectorAll('.grid-veil')).toHaveLength(1)
+    })
+
+    it('masqué : ni surlignage ni voile, le trait de colonne reste', () => {
+      const { container } = track({ rowMode: 'off' })
+      expect(at(container, '.grid-band')).not.toBeInTheDocument()
+      expect(at(container, '.grid-veil')).not.toBeInTheDocument()
+      expect(at(container, '.grid-cursor')).toBeInTheDocument()
+    })
   })
 
   it('pose les marqueurs de rang et de colonne en éléments de la page, pas en tracés du calque SVG : ils ne touchent pas à l’image de la grille', () => {
     const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} />)
     expect(container.querySelector('svg .grid-band')).not.toBeInTheDocument()
-    expect(container.querySelector('svg .grid-column')).not.toBeInTheDocument()
+    expect(container.querySelector('svg .grid-cursor')).not.toBeInTheDocument()
     expect(container.querySelector('.grid-band')).toBeInTheDocument()
-    expect(container.querySelector('.grid-column')).toBeInTheDocument()
+    expect(container.querySelector('.grid-cursor')).toBeInTheDocument()
   })
 
   it('marque la colonne en suivi même sans qu’on la demande : colonne 1 par défaut', () => {
     const { container } = renderInPage(<GridOverlay {...grid} mode="track" />)
-    expect(container.querySelector('.grid-column')).toBeInTheDocument()
+    expect(container.querySelector('.grid-cursor')).toBeInTheDocument()
   })
 
   it('colore les cases marquées, rang 1 en bas et colonne 1 à droite', () => {
@@ -89,10 +143,10 @@ describe('<GridOverlay />', () => {
     })
 
     it('entoure le rang et la colonne suivis de traits posés sur le quadrillage, sans rien recouvrir dans les cases', () => {
-      for (const selector of ['.grid-band', '.grid-column']) {
-        expect(rule(selector)).toMatch(/outline:|box-shadow:/)
-        expect(rule(selector)).not.toMatch(/border|mix-blend-mode|(?<![-a-z])opacity/)
-      }
+      expect(rule('.grid-band')).toMatch(/outline:/)
+      for (const selector of ['.grid-band', '.grid-cursor', '.grid-veil']) expect(rule(selector)).not.toMatch(/border-(?!radius)|mix-blend-mode|(?<![-a-z])opacity/)
+      // Le trait de colonne est fin : il ne recouvre pas la case.
+      expect(rule('.grid-cursor')).toMatch(/width: calc\(3px/)
       // Un voile très léger : la couleur d’une case colorée reste reconnaissable dessous.
       const alpha = Number(/background:\s*rgba\([^)]*,\s*([\d.]+)\)/.exec(rule('.grid-band'))?.[1] ?? 1)
       expect(alpha).toBeLessThanOrEqual(0.25)
@@ -101,7 +155,7 @@ describe('<GridOverlay />', () => {
     it('dessine les gribouillis au-dessus des cases colorées et des marqueurs : leur couleur ne change pas', () => {
       expect(rule('.notes-ink')).toMatch(/z-index: 1\b/)
       expect(css).toMatch(/\.grid-handle, \.grid-column-handle, \.grid-run, \.grid-name \{ z-index: 2; \}/)
-      for (const selector of ['.grid-band', '.grid-column', '.grid-overlay']) expect(rule(selector)).not.toMatch(/z-index/)
+      for (const selector of ['.grid-band', '.grid-cursor', '.grid-veil', '.grid-overlay']) expect(rule(selector)).not.toMatch(/z-index/)
     })
 
     it('ne donne l’épaisseur constante à l’écran qu’aux traits, pas aux centaines de cases', () => {
@@ -308,18 +362,32 @@ describe('lignes déplacées et ligne choisie (calibrage)', () => {
       expect(handle).toHaveAttribute('aria-valuetext', 'Colonne 3 sur 10')
     })
 
-    it('suit le doigt : glisser vers la gauche avance la colonne, jusqu’au bord de la grille', () => {
+    it('suit le doigt : le trait se pose où l’on veut, et s’enregistre quand on le lâche', () => {
+      const { onColumn, container } = track()
+      const handle = screen.getByRole('slider', { name: 'Marqueur de colonne' })
+      const line = () => Number.parseFloat(container.querySelector<HTMLElement>('.grid-cursor')?.style.left ?? '')
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 660, clientY: 400 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400, clientY: 400 })
+      // Cadre 0,1–0,9 sur 1000 px, 10 colonnes de 80 px, colonne 1 à droite : x = 400 → colonne 7, aux trois quarts.
+      expect(onColumn).toHaveBeenLastCalledWith(7, expect.closeTo(0.75))
+      expect(line()).toBeCloseTo(40)
+      // Dans la même case, le trait suit le doigt sans écrire à chaque mouvement.
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 360, clientY: 400 })
+      expect(line()).toBeCloseTo(36)
+      expect(onColumn).toHaveBeenCalledTimes(1)
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      expect(onColumn).toHaveBeenLastCalledWith(7, expect.closeTo(0.25))
+      expect(onColumn).toHaveBeenCalledTimes(2)
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 800, clientY: 400 })
+      expect(onColumn).toHaveBeenCalledTimes(2)
+    })
+
+    it('reste au bord de la grille quand le doigt en sort', () => {
       const { onColumn } = track()
       const handle = screen.getByRole('slider', { name: 'Marqueur de colonne' })
       fireEvent.pointerDown(handle, { pointerId: 1, clientX: 660, clientY: 400 })
-      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 420, clientY: 400 })
-      // Cadre 0,1–0,9 sur 1000 px, 10 colonnes de 80 px, colonne 1 à droite : x = 420 → colonne 7.
-      expect(onColumn).toHaveBeenLastCalledWith(7)
       fireEvent.pointerMove(handle, { pointerId: 1, clientX: 5, clientY: 400 })
-      expect(onColumn).toHaveBeenLastCalledWith(10)
-      fireEvent.pointerUp(handle, { pointerId: 1 })
-      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 800, clientY: 400 })
-      expect(onColumn).toHaveBeenCalledTimes(2)
+      expect(onColumn).toHaveBeenLastCalledWith(10, expect.closeTo(0))
     })
 
     it('ne laisse pas le toucher de la poignée déplacer la page', () => {
@@ -338,9 +406,9 @@ describe('lignes déplacées et ligne choisie (calibrage)', () => {
       const { onColumn } = track(vi.fn(), 3)
       screen.getByRole('slider', { name: 'Marqueur de colonne' }).focus()
       await user.keyboard('{ArrowLeft}')
-      expect(onColumn).toHaveBeenLastCalledWith(4)
+      expect(onColumn).toHaveBeenLastCalledWith(4, 0.5)
       await user.keyboard('{ArrowRight}')
-      expect(onColumn).toHaveBeenLastCalledWith(2)
+      expect(onColumn).toHaveBeenLastCalledWith(2, 0.5)
     })
 
     it('n’existe pas sans demande (grille vue sans pouvoir la régler)', () => {
@@ -358,7 +426,7 @@ describe('lignes déplacées et ligne choisie (calibrage)', () => {
       expect(container.querySelector('.grid-run')).toHaveTextContent('5')
       expect(container.querySelectorAll('.grid-row-number').length).toBeGreaterThan(0)
       expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
-      expect(container.querySelector('.grid-column')).not.toBeInTheDocument()
+      expect(container.querySelector('.grid-cursor')).not.toBeInTheDocument()
       expect(container.querySelector('.grid-lines')).toBeInTheDocument()
     })
 

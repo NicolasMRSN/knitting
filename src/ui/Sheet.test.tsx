@@ -60,6 +60,28 @@ describe('<Sheet />', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it('garde le focus quand l’élément qui l’avait disparaît : Échap ferme toujours', async () => {
+    const onClose = vi.fn()
+    function Vanishing() {
+      const [gone, setGone] = useState(false)
+      return (
+        <Sheet title="Documents" onClose={onClose}>
+          {!gone && <button onClick={() => setGone(true)}>Retirer</button>}
+          <button disabled={gone}>Autre</button>
+        </Sheet>
+      )
+    }
+    const user = userEvent.setup()
+    render(<Vanishing />)
+    await user.click(screen.getByRole('button', { name: 'Retirer' }))
+    expect(screen.getByRole('dialog')).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'Autre' })).not.toHaveFocus()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('se ferme en touchant le fond, pas le contenu', async () => {
     const onClose = vi.fn()
     const user = userEvent.setup()

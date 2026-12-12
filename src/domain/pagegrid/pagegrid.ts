@@ -40,8 +40,10 @@ export interface PageGrid extends GridProposal {
   readonly documentId: string
   /** Page du PDF, à partir de 1. */
   readonly page: number
-  /** Rang du projet qui est le rang 1 du diagramme : la grille suivie repart de là, puis se répète. */
-  readonly startRow: number
+  /** Rangs tricotés sur cette grille : le diagramme se répète, ce total continue de monter. */
+  readonly done: number
+  /** Grilles tricotées sur les mêmes rangs : elles portent le même `link` et avancent ensemble. */
+  readonly link?: string
   readonly marks?: GridMarks
 }
 
@@ -117,17 +119,18 @@ export function createPageGrid(params: {
   box: GridBox
   columns: number
   rows: number
-  startRow?: number | undefined
+  done?: number | undefined
+  link?: string | undefined
   marks?: GridMarks | undefined
   columnCuts?: readonly number[] | undefined
   rowCuts?: readonly number[] | undefined
 }): PageGrid {
-  const { id, name, documentId, page, box, columns, rows, startRow = 1, marks, columnCuts, rowCuts } = params
+  const { id, name, documentId, page, box, columns, rows, done = 0, link, marks, columnCuts, rowCuts } = params
   if (id === '') throw new RangeError('Une grille a besoin d’un identifiant')
   if (documentId === '') throw new RangeError('Une grille a besoin d’un PDF')
   if (!Number.isInteger(page) || page < 1) throw new RangeError('page doit être un entier ≥ 1')
   if (!isCount(columns) || !isCount(rows)) throw new RangeError(`colonnes et rangs : des entiers de 1 à ${MAX_GRID_SIDE}`)
-  if (!Number.isInteger(startRow) || startRow < 1) throw new RangeError('startRow doit être un entier ≥ 1')
+  if (!Number.isInteger(done) || done < 0) throw new RangeError('Les rangs tricotés : un entier ≥ 0')
   const inside = [box.left, box.top, box.right, box.bottom].every(inUnit)
   if (!inside || box.right - box.left < MIN_BOX_SIDE || box.bottom - box.top < MIN_BOX_SIDE) {
     throw new RangeError('Le cadre de la grille doit tenir dans la page')
@@ -143,19 +146,16 @@ export function createPageGrid(params: {
     box,
     columns,
     rows,
-    startRow,
+    done,
+    ...(link === undefined ? {} : { link }),
     ...(columnCuts ? { columnCuts: [...columnCuts] } : {}),
     ...(rowCuts ? { rowCuts: [...rowCuts] } : {}),
     ...(marks && Object.keys(marks).length > 0 ? { marks } : {}),
   }
 }
 
-/**
- * Rang de la grille (1 en bas) où l'on est : le diagramme se répète, le rang suivi continue au-delà.
- * Il part du rang où l'on a choisi de suivre la grille (`startRow`) et reste dans la grille si l'on recule avant.
- */
-export const gridRow = (grid: Pick<PageGrid, 'rows' | 'startRow'>, trackerRow: number): number =>
-  ((((trackerRow - grid.startRow) % grid.rows) + grid.rows) % grid.rows) + 1
+/** Rang de la grille (1 en bas) à tricoter : après les rangs déjà faits, le diagramme recommençant quand il est fini. */
+export const gridRow = (grid: Pick<PageGrid, 'rows' | 'done'>): number => (grid.done % grid.rows) + 1
 
 /** Bande d'un rang de la grille, en fractions de la page. */
 export function rowBand(grid: GridProposal, row: number): { readonly top: number; readonly bottom: number } {
@@ -234,6 +234,23 @@ export function columnAtX(grid: GridProposal, x: number): number {
   if (grid.columnCuts) return columns - cellIndexAt(edgesOf(columns, grid.columnCuts), (x - box.left) / (box.right - box.left))
   const column = Math.floor((box.right - x) / ((box.right - box.left) / columns)) + 1
   return clamp(column, 1, columns)
+}
+
+/**
+ * Le trait de colonne se pose librement : on en retient la colonne sous le trait et sa place dans la case
+ * (0 = bord gauche, 1 = bord droit). `x` est en fraction de la page ; hors de la grille, on reste au bord.
+ */
+export function cursorAt(grid: GridProposal, x: number): { readonly column: number; readonly offset: number } {
+  const inside = clamp(x, grid.box.left, grid.box.right)
+  const column = columnAtX(grid, inside)
+  const { left, right } = columnBand(grid, column)
+  return { column, offset: clamp((inside - left) / (right - left), 0, 1) }
+}
+
+/** Où tracer le trait, en fraction de la page. */
+export function cursorX(grid: GridProposal, column: number, offset: number): number {
+  const { left, right } = columnBand(grid, column)
+  return left + (right - left) * offset
 }
 
 /** La case sous un point de la page (fractions 0–1) ; `null` hors du cadre. Rang 1 en bas, colonne 1 à droite. */

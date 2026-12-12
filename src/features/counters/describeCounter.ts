@@ -44,7 +44,7 @@ export function counterSummary(counter: Counter): string {
   }
 }
 
-export function describeCounter(counter: Counter, row: number, dismissed: ReadonlySet<string> = new Set()): CounterDescription {
+export function describeCounter(counter: Counter, row: number, dismissed: ReadonlySet<string> = new Set(), advanced = true): CounterDescription {
   switch (counter.kind) {
     case 'manual':
       return { value: String(counter.value), info: null, due: false, adjustable: true, summary: counterSummary(counter) }
@@ -64,7 +64,7 @@ export function describeCounter(counter: Counter, row: number, dismissed: Readon
     }
     case 'rule': {
       const next = ruleNext(counter, row)
-      const due = ruleDue(counter, row) && !dismissed.has(reminderKey(counter.id, row))
+      const due = advanced && ruleDue(counter, row) && !dismissed.has(reminderKey(counter.id, row))
       const info = due ? 'À FAIRE maintenant' : next === null ? '✓ terminé' : `→ rang ${next} (dans ${next - row})`
       return {
         value: String(ruleDone(counter, row)),
@@ -78,10 +78,18 @@ export function describeCounter(counter: Counter, row: number, dismissed: Readon
   }
 }
 
-/** Règles qui se déclenchent sur ce rang et que l'utilisateur n'a pas encore acquittées. */
-export function dueReminders(counters: readonly Counter[], row: number, dismissed: ReadonlySet<string> = new Set()): Reminder[] {
+/**
+ * Règles qui se déclenchent sur ce rang et que l'utilisateur n'a pas encore acquittées.
+ * `advanced` écarte les compteurs que ce rang n'a pas fait avancer (tricoté sur une autre grille).
+ */
+export function dueReminders(
+  counters: readonly Counter[],
+  row: number,
+  dismissed: ReadonlySet<string> = new Set(),
+  advanced: (counter: Counter) => boolean = () => true,
+): Reminder[] {
   return counters.flatMap((counter) =>
-    counter.kind === 'rule' && ruleDue(counter, row) && !dismissed.has(reminderKey(counter.id, row))
+    counter.kind === 'rule' && ruleDue(counter, row) && advanced(counter) && !dismissed.has(reminderKey(counter.id, row))
       ? [{ id: counter.id, name: counter.name, occurrence: ruleDone(counter, row), of: counter.times }]
       : [],
   )

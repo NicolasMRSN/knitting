@@ -1,8 +1,12 @@
 import type { Counter, TrackerEvent } from '../../domain/counters'
+import type { CountedGrid } from './CounterFields'
 import { describeCounter } from './describeCounter'
 
 interface CounterTilesProps {
   readonly counters: readonly Counter[]
+  readonly grids?: readonly CountedGrid[]
+  /** Faux pour un compteur que ce rang n'a pas fait avancer : il ne demande rien. */
+  readonly advanced?: (counter: Counter) => boolean
   readonly row: number
   /** Rappels déjà acquittés sur ce rang (voir `reminderKey`). */
   readonly dismissed: ReadonlySet<string>
@@ -12,27 +16,34 @@ interface CounterTilesProps {
 }
 
 /** Les compteurs en tuiles : la valeur en grand, − sur tous (≥ 44 px), ＋ seulement sur les compteurs manuels. */
-export function CounterTiles({ counters, row, dismissed, onEvent, onOpen }: CounterTilesProps) {
+export function CounterTiles({ counters, grids = [], advanced = () => true, row, dismissed, onEvent, onOpen }: CounterTilesProps) {
   if (counters.length === 0) {
     return <p className="empty-note">Aucun compteur. Touchez « ＋ Compteur » pour en créer un.</p>
   }
   return (
     <ul className="tiles" aria-label="Compteurs">
       {counters.map((counter) => {
-        const view = describeCounter(counter, row, dismissed)
+        const view = describeCounter(counter, row, dismissed, advanced(counter))
         const shown = view.outOf ? `${view.value} sur ${view.outOf}` : view.value
-        const label = `${counter.name} : ${shown}${view.info ? `, ${view.info}` : ''}. Modifier ou supprimer`
+        const linked = counter.link !== undefined
+        const counted = counter.kind === 'manual' ? undefined : grids.find((grid) => grid.id === counter.gridId)?.name
+        // La grille comptée suit l'info : sur une tuile étroite, c'est elle qu'on coupe, jamais « À FAIRE maintenant ».
+        const info = [view.info, counted].filter((part) => part !== undefined && part !== null).join(' · ')
+        const label = `${counter.name}${linked ? ', lié' : ''} : ${shown}${info ? `, ${info}` : ''}. Modifier ou supprimer`
         return (
           <li key={counter.id} className={view.due ? 'tile due' : 'tile'}>
             <button type="button" className="tile-main" aria-label={label} onClick={() => onOpen(counter)}>
-              <span className="tile-name">{counter.name} ⋯</span>
+              <span className="tile-name">
+                {linked && <span aria-hidden="true">🔗 </span>}
+                {counter.name} ⋯
+              </span>
               <span className="tile-value" aria-hidden="true">
                 {view.value}
                 {view.outOf && <small>/{view.outOf}</small>}
               </span>
-              {view.info && (
+              {info && (
                 <span className="tile-info" aria-hidden="true">
-                  {view.info}
+                  {info}
                 </span>
               )}
             </button>

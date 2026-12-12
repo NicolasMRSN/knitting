@@ -63,6 +63,10 @@ describe('dueReminders', () => {
     expect(dueReminders([manual], 7)).toEqual([])
   })
 
+  it('ne rappelle rien pour un compteur que ce rang n’a pas fait avancer (tricoté sur une autre grille)', () => {
+    expect(dueReminders([rule], 7, new Set(), () => false)).toEqual([])
+  })
+
   it("reminderKey distingue le compteur et le rang", () => {
     expect(reminderKey('r', 7)).not.toBe(reminderKey('r', 8))
     expect(reminderKey('r', 7)).not.toBe(reminderKey('s', 7))

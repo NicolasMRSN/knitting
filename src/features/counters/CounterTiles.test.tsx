@@ -18,6 +18,30 @@ function setup(counters: readonly Counter[], row = 3, dismissed: ReadonlySet<str
 }
 
 describe('<CounterTiles />', () => {
+  it('signale les compteurs liés d’un 🔗 et nomme la grille dont un compteur compte les rangs', () => {
+    render(
+      <CounterTiles
+        counters={[{ ...manual, link: '1' }, { ...follow, link: '1' }, { ...rule, gridId: 'g2' }]}
+        grids={[{ id: 'g2', name: 'Jambe' }]}
+        row={3}
+        dismissed={new Set()}
+        onEvent={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: /^Torsades, lié : 3\./ })).toHaveTextContent('🔗')
+    expect(screen.getByRole('button', { name: /^Motif, lié :/ })).toHaveTextContent('🔗')
+    // L'état d'abord : la tuile est étroite, c'est le nom de la grille qu'on peut couper.
+    const decrease = screen.getByRole('button', { name: /^Diminuer : 0 sur 5, .+ · Jambe\./ })
+    expect(decrease).toHaveTextContent('Jambe')
+    expect(decrease).not.toHaveTextContent('🔗')
+  })
+
+  it('une règle que ce rang n’a pas fait avancer n’est pas « à faire »', () => {
+    render(<CounterTiles counters={[rule]} row={7} dismissed={new Set()} advanced={() => false} onEvent={vi.fn()} onOpen={vi.fn()} />)
+    expect(screen.getByRole('button', { name: /^Diminuer/ }).closest('.tile')).not.toHaveClass('due')
+  })
+
   it("invite à créer un compteur quand il n'y en a aucun", () => {
     setup([])
     expect(screen.getByText(/Aucun compteur/)).toBeInTheDocument()

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { makeManualCounter } from '../../domain/counters'
 import { NewCounterSheet } from './NewCounterSheet'
 
 function setup(currentRow = 12) {
@@ -81,6 +82,32 @@ describe('<NewCounterSheet />', () => {
     await user.click(screen.getByRole('button', { name: 'Ajouter' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/entre 1 et 999/)
     expect(onCreate).not.toHaveBeenCalled()
+  })
+
+  it('attache le compteur à une grille et le lie aux compteurs cochés', async () => {
+    const onCreate = vi.fn()
+    const onLink = vi.fn()
+    const user = userEvent.setup()
+    const other = makeManualCounter({ id: 'o', name: 'Augmentations', startRow: 1 })
+    render(<NewCounterSheet currentRow={4} others={[other]} grids={[{ id: 'g2', name: 'Jambe' }]} onCreate={onCreate} onLink={onLink} onClose={vi.fn()} />)
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /Avec chaque rang/ }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Compte les rangs de' }), 'Jambe')
+    await user.click(screen.getByRole('checkbox', { name: 'Augmentations' }))
+    await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith({ id: expect.any(String), name: 'Compteur', kind: 'follow', startRow: 4, gridId: 'g2' })
+    expect(onLink).toHaveBeenCalledExactlyOnceWith((onCreate.mock.calls[0]?.[0] as { id: string }).id, 'o')
+  })
+
+  it('cocher un compteur d’un groupe coche tout le groupe : on voit à quoi l’on se lie', async () => {
+    const user = userEvent.setup()
+    const a = { ...makeManualCounter({ id: 'a', name: 'Droite' }), link: '1' }
+    const b = { ...makeManualCounter({ id: 'b', name: 'Gauche' }), link: '1' }
+    render(<NewCounterSheet currentRow={4} others={[a, b]} onCreate={vi.fn()} onLink={vi.fn()} onClose={vi.fn()} />)
+    await user.click(screen.getByRole('checkbox', { name: 'Droite' }))
+    expect(screen.getByRole('checkbox', { name: 'Gauche' })).toBeChecked()
+    await user.click(screen.getByRole('checkbox', { name: 'Gauche' }))
+    expect(screen.getByRole('checkbox', { name: 'Droite' })).not.toBeChecked()
   })
 
   it('annule sans rien créer', async () => {

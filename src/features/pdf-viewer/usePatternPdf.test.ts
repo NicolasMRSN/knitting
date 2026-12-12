@@ -78,6 +78,26 @@ describe('usePatternPdf', () => {
     expect(result.current.documents).toEqual([])
   })
 
+  it('retire un PDF du stockage et revient au précédent', async () => {
+    const { result, repository } = await setup()
+    await act(() => result.current.addFile(file('un.pdf', 2)))
+    await act(() => result.current.addFile(file('deux.pdf', 5)))
+    const second = result.current.selected?.id ?? ''
+    await act(async () => expect(await result.current.removeFile(second)).toBe(true))
+    expect(result.current.documents.map((document) => document.name)).toEqual(['un'])
+    expect(result.current.selected?.name).toBe('un')
+    expect(await repository.listByProject('p1')).toHaveLength(1)
+  })
+
+  it('garde le PDF et le dit quand le stockage refuse de le retirer', async () => {
+    const { result, repository } = await setup()
+    await act(() => result.current.addFile(file('un.pdf', 2)))
+    repository.remove = () => Promise.reject(new Error('bloqué'))
+    await act(async () => expect(await result.current.removeFile(result.current.selected?.id ?? '')).toBe(false))
+    expect(result.current.error).toMatch(/retirer/)
+    expect(result.current.documents).toHaveLength(1)
+  })
+
   it('change de PDF et libère celui qu’on quitte', async () => {
     const { result, engine } = await setup()
     await act(() => result.current.addFile(file('un.pdf', 2)))

@@ -1,7 +1,10 @@
-import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { MIDDLE_OFFSET } from '../../domain/counters'
+import { DEFAULT_MARKER_STYLE, markerColorsOf, readableOn, tint, type MarkerColors, type RowMarkerMode } from '../../domain/projects'
 import {
-  columnAtX,
   columnBand,
+  cursorAt,
+  cursorX,
   edgesOf,
   linePosition,
   markKey,
@@ -41,6 +44,11 @@ interface GridOverlayProps extends GridProposal {
   /** Rang de la grille (1 en bas) et colonne (1 à droite) à marquer, en suivi. */
   readonly row?: number
   readonly column?: number
+  /** Place du trait dans sa colonne (0 = bord gauche, 1 = bord droit). */
+  readonly offset?: number
+  /** Marqueur de rang : surligné, inversé (le reste voilé) ou masqué ; et les couleurs choisies. */
+  readonly rowMode?: RowMarkerMode
+  readonly colors?: MarkerColors
   readonly onCorner?: (corner: Corner, x: number, y: number) => void
   /** Filets trouvés sur la page, en `manual` : la ligne qu'on corrige au doigt s'y colle si elle en est proche. */
   readonly lines?: PageLines
@@ -52,7 +60,7 @@ interface GridOverlayProps extends GridProposal {
   /** Nom de la grille, en `other`. */
   readonly label?: string
   /** En suivi : le marqueur de colonne se glisse au doigt (ou aux flèches) ; absent : on ne fait que le voir. */
-  readonly onColumn?: (column: number) => void
+  readonly onColumn?: (column: number, offset: number) => void
   /** En `manual` : la ligne qu'on règle (côté et numéro de 1 à N − 1 ; 0 : aucune) et où la poser (fraction de la page). */
   readonly lineAxis?: Axis
   readonly line?: number
@@ -62,6 +70,12 @@ interface GridOverlayProps extends GridProposal {
 }
 
 const pct = (fraction: number): string => `${fraction * 100}%`
+
+const DEFAULT_COLORS = markerColorsOf(DEFAULT_MARKER_STYLE, 1)
+const BAND_ALPHA = 0.22
+const VEIL_ALPHA = 0.38
+/** Sous cette hauteur (fraction de la page), un voile n'est qu'un arrondi : rien à dessiner. */
+const EPSILON = 1e-6
 
 /** Au plus ~20 numéros par côté : au-delà, un sur deux, trois… (le 1 reste toujours). */
 const MAX_LABELS = 20
@@ -170,27 +184,49 @@ function LineHandle({ grid, axis, line, onLine, lines }: { grid: GridProposal; a
   )
 }
 
+interface Cursor {
+  readonly column: number
+  readonly offset: number
+}
+
 /**
- * Le marqueur de colonne qu'on attrape : une bande tactile de 44 px (à l'écran) centrée sur le trait, sur toute la hauteur
- * de la grille. Glisser la déplace de colonne en colonne ; ← et → l'avancent ou la reculent. Elle ne touche pas la page.
+ * Le trait de colonne, posé librement dans la case, et la poignée qu'on attrape : une bande tactile de 44 px (à l'écran)
+ * centrée sur le trait, avec sa pastille ronde en bas. Le trait suit le doigt ; on enregistre en changeant de colonne puis
+ * en le lâchant, pas à chaque mouvement. ← et → le décalent d'une colonne. La poignée ne touche pas la page.
  */
-function ColumnHandle({ grid, column, onColumn }: { grid: GridProposal; column: number; onColumn: (column: number) => void }) {
-  const dragging = useRef<number | null>(null)
+function ColumnCursor({ grid, column, offset, color, onColumn }: { grid: GridProposal; color: string; onColumn?: ((column: number, offset: number) => void) | undefined } & Cursor) {
+  // Pendant le glissé : la place sous le doigt, et ce qui en a déjà été enregistré.
+  const drag = useRef<{ readonly pointerId: number; place: Cursor | null; sent: Cursor | null } | null>(null)
+  const [dragged, setDragged] = useState<Cursor | null>(null)
+  const shown = dragged ?? { column, offset }
   const { box, columns } = grid
-  const { left, right } = columnBand(grid, column)
+  const style = { left: pct(cursorX(grid, shown.column, shown.offset)), top: pct(box.top), height: pct(box.bottom - box.top) }
 
   const handleDown = (event: PointerEvent<HTMLDivElement>) => {
     event.stopPropagation()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    dragging.current = event.pointerId
+    drag.current = { pointerId: event.pointerId, place: null, sent: null }
   }
 
   const handleMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragging.current !== event.pointerId) return
+    const grab = drag.current
+    if (!onColumn || grab?.pointerId !== event.pointerId) return
     const rect = event.currentTarget.closest('.notes-page')?.getBoundingClientRect()
     if (!rect) return
-    const next = columnAtX(grid, (event.clientX - rect.left) / rect.width)
-    if (next !== column) onColumn(next)
+    const next = cursorAt(grid, (event.clientX - rect.left) / rect.width)
+    if (next.column !== (grab.sent?.column ?? column)) {
+      grab.sent = next
+      onColumn(next.column, next.offset)
+    }
+    grab.place = next
+    setDragged(next)
+  }
+
+  const handleUp = () => {
+    const grab = drag.current
+    drag.current = null
+    setDragged(null)
+    if (grab?.place && grab.place !== grab.sent) onColumn?.(grab.place.column, grab.place.offset)
   }
 
   const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -199,28 +235,51 @@ function ColumnHandle({ grid, column, onColumn }: { grid: GridProposal; column: 
     if (step === 0) return
     event.preventDefault()
     const next = Math.min(columns, Math.max(1, column + step))
-    if (next !== column) onColumn(next)
+    if (next !== column) onColumn?.(next, offset)
   }
 
   return (
-    <div
-      role="slider"
-      tabIndex={0}
-      className="grid-column-handle"
-      aria-label="Marqueur de colonne"
-      aria-orientation="horizontal"
-      aria-valuemin={1}
-      aria-valuemax={columns}
-      aria-valuenow={column}
-      aria-valuetext={`Colonne ${column} sur ${columns}`}
-      style={{ left: `${((left + right) / 2) * 100}%`, top: `${box.top * 100}%`, height: `${(box.bottom - box.top) * 100}%` }}
-      onPointerDown={handleDown}
-      onPointerMove={handleMove}
-      onPointerUp={() => (dragging.current = null)}
-      onPointerCancel={() => (dragging.current = null)}
-      onKeyDown={handleKey}
-    />
+    <>
+      <div className="grid-cursor" style={{ ...style, background: color }} />
+      {onColumn && (
+        <div
+          role="slider"
+          tabIndex={0}
+          className="grid-column-handle"
+          aria-label="Marqueur de colonne"
+          aria-orientation="horizontal"
+          aria-valuemin={1}
+          aria-valuemax={columns}
+          aria-valuenow={shown.column}
+          aria-valuetext={`Colonne ${shown.column} sur ${columns}`}
+          style={{ ...style, '--cursor-color': color } as CSSProperties}
+          onPointerDown={handleDown}
+          onPointerMove={handleMove}
+          onPointerUp={handleUp}
+          onPointerCancel={handleUp}
+          onKeyDown={handleKey}
+        />
+      )}
+    </>
   )
+}
+
+/** Le rang suivi : surligné (voile léger et trait autour), ou nu au milieu d'un voile sur le reste de la grille ; ou rien. */
+function RowMarker({ grid, row, mode, colors }: { grid: GridProposal; row: number; mode: RowMarkerMode; colors: MarkerColors }) {
+  const { box } = grid
+  if (mode === 'off') return null
+  const { top, bottom } = rowBand(grid, row)
+  const across = { left: pct(box.left), width: pct(box.right - box.left) }
+  if (mode === 'band') {
+    return <div className="grid-band" style={{ ...across, top: pct(top), height: pct(bottom - top), background: tint(colors.row, BAND_ALPHA), outlineColor: colors.row }} />
+  }
+  const veils = [
+    { key: 'above', from: box.top, to: top },
+    { key: 'below', from: bottom, to: box.bottom },
+  ].filter(({ from, to }) => to - from > EPSILON)
+  return veils.map(({ key, from, to }) => (
+    <div key={key} className="grid-veil" style={{ ...across, top: pct(from), height: pct(to - from), background: tint(colors.veil, VEIL_ALPHA) }} />
+  ))
 }
 
 /** Les filets du cadre : un seul tracé, `columns + 1` verticaux et `rows + 1` horizontaux. */
@@ -309,10 +368,11 @@ function RunNumbers({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
 }
 
 /** Les numéros de rang (à gauche, 1 en bas) et de colonne (en haut, 1 à droite), à côté de la grille. */
-function AxisNumbers({ grid }: { grid: GridProposal }) {
+function AxisNumbers({ grid, current, color }: { grid: GridProposal; current?: number | undefined; color: string }) {
   const { box, columns, rows } = grid
   const rowNumbers = Array.from({ length: rows }, (_, index) => rows - index).filter((n) => labelled(n, rows))
-  const columnNumbers = Array.from({ length: columns }, (_, index) => columns - index).filter((n) => labelled(n, columns))
+  // La colonne du trait porte toujours son numéro, même quand les autres sont espacés.
+  const columnNumbers = Array.from({ length: columns }, (_, index) => columns - index).filter((n) => labelled(n, columns) || n === current)
   return (
     <>
       {rowNumbers.map((n) => {
@@ -326,7 +386,11 @@ function AxisNumbers({ grid }: { grid: GridProposal }) {
       {columnNumbers.map((n) => {
         const { left, right } = columnBand(grid, n)
         return (
-          <span key={`c${n}`} className="grid-column-number" style={{ left: `${((left + right) / 2) * 100}%`, bottom: `${(1 - box.top) * 100}%` }}>
+          <span
+            key={`c${n}`}
+            className={n === current ? 'grid-column-number current' : 'grid-column-number'}
+            style={{ left: `${((left + right) / 2) * 100}%`, bottom: `${(1 - box.top) * 100}%`, ...(n === current ? { background: color, color: readableOn(color) } : {}) }}
+          >
             {n}
           </span>
         )
@@ -335,10 +399,8 @@ function AxisNumbers({ grid }: { grid: GridProposal }) {
   )
 }
 
-export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, ...grid }: GridOverlayProps) {
+export function GridOverlay({ mode, row = 1, column = 1, offset = MIDDLE_OFFSET, rowMode = 'band', colors = DEFAULT_COLORS, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, ...grid }: GridOverlayProps) {
   const { box } = grid
-  const band = rowBand(grid, row)
-  const tracked = columnBand(grid, column)
   return (
     <div className="grid-overlay" data-mode={mode}>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
@@ -360,14 +422,13 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
       </svg>
       {mode === 'track' && (
         <>
-          {/* Le rang et la colonne suivis : un voile léger et un trait posé sur le quadrillage, autour de la case et non dedans. Rien n'est caché, les gribouillis (au-dessus) gardent leur couleur. */}
-          <div className="grid-band" style={{ left: pct(box.left), top: pct(band.top), width: pct(box.right - box.left), height: pct(band.bottom - band.top) }} />
-          <div className="grid-column" style={{ left: pct(tracked.left), top: pct(box.top), width: pct(tracked.right - tracked.left), height: pct(box.bottom - box.top) }} />
+          {/* Les marqueurs sont translucides et posés autour ou à côté des cases : rien n'est caché, les gribouillis (au-dessus) gardent leur couleur. */}
+          <RowMarker grid={grid} row={row} mode={rowMode} colors={colors} />
+          <ColumnCursor grid={grid} column={column} offset={offset} color={colors.column} onColumn={onColumn} />
         </>
       )}
-      {mode === 'track' && onColumn && <ColumnHandle grid={grid} column={column} onColumn={onColumn} />}
       {(mode === 'track' || mode === 'paint') && showRuns && marks && <RunNumbers grid={grid} marks={marks} />}
-      {(mode === 'track' || mode === 'paint') && numbered && <AxisNumbers grid={grid} />}
+      {(mode === 'track' || mode === 'paint') && numbered && <AxisNumbers grid={grid} current={mode === 'track' ? column : undefined} color={colors.column} />}
       {mode === 'other' && label && (
         <span className="grid-name" style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%` }}>
           {label}

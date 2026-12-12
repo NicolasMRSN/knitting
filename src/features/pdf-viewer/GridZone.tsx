@@ -1,6 +1,7 @@
 import { lastStroke } from '../../domain/documents'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cellAt, columnBand, gridRegion, gridRow, inRegion, rowBand, type PageGrid } from '../../domain/pagegrid'
+import { cellAt, columnBand, cursorAt, gridRegion, gridRow, inRegion, rowBand, type PageGrid } from '../../domain/pagegrid'
+import type { MarkerColors, RowMarkerMode } from '../../domain/projects'
 import { ColumnBar } from './GridBar'
 import { GridOverlay } from './GridOverlay'
 import { PageView, type PageViewHandle } from './PageView'
@@ -14,12 +15,15 @@ interface GridZoneProps {
   readonly handle: PdfDocumentHandle
   /** La grille suivie : sa zone de la page du PDF est montrée à la place de la page entière. */
   readonly grid: PageGrid
-  /** Rang suivi du projet (le diagramme se répète) et colonne marquée. */
-  readonly row: number
+  /** Colonne marquée. Le rang surligné, lui, est la place propre à la grille (`grid.done`). */
   readonly stitch: number
+  /** Place du trait dans sa colonne (0 à 1) ; marqueur de rang et couleurs choisis. */
+  readonly offset?: number | undefined
+  readonly rowMode?: RowMarkerMode
+  readonly colors?: MarkerColors
   /** Les suites de plus de 3 cases colorées portent leur nombre. */
   readonly showRuns: boolean
-  readonly onStitch: (stitch: number) => void
+  readonly onStitch: (stitch: number, offset?: number) => void
   /** Les gribouillis de cette fenêtre (ceux de la fenêtre seulement : l'aperçu du bas a les siens) ; sans eux, pas de crayon. */
   readonly ink?: PatternInk
   /** Présent en coloriage : toucher une case la colore (au lieu de déplacer la colonne). */
@@ -33,7 +37,7 @@ interface GridZoneProps {
  * trouve la grille suivie, dans un conteneur zoomable, avec le rang surligné, la colonne marquée et les
  * cases colorées. La barre ▶ ◀ garde la colonne à portée ; toucher une case place la colonne dessus.
  */
-export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell, ink, proposal }: GridZoneProps) {
+export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRuns, onStitch, onCell, ink, proposal }: GridZoneProps) {
   const { box, marks } = grid
   // Même identité tant que le cadre ne bouge pas : la page n'est pas redessinée à chaque rang.
   const region = useMemo(() => gridRegion(box), [box])
@@ -47,7 +51,7 @@ export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell
   const strokes = ink?.strokes ?? NO_STROKES
 
   // Zoomé, le trait de la colonne (et le rang) ne doivent jamais sortir de l'écran : la vue les suit quand ils bougent.
-  const shownRow = gridRow(grid, row)
+  const shownRow = gridRow(grid)
   const column = columnBand(grid, stitch)
   const band = rowBand(grid, shownRow)
   const targetX = (column.left + column.right) / 2
@@ -64,8 +68,9 @@ export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell
   const handleTap = (point: { x: number; y: number }) => {
     const cell = cellAt(grid, point.x, point.y)
     if (!cell) return
-    if (onCell) onCell(cell.row, cell.column)
-    else onStitch(cell.column)
+    if (onCell) return onCell(cell.row, cell.column)
+    const place = cursorAt(grid, point.x)
+    onStitch(place.column, place.offset)
   }
 
   return (
@@ -94,7 +99,19 @@ export function GridZone({ handle, grid, row, stitch, showRuns, onStitch, onCell
             onCell ? (
               <GridOverlay {...local} mode="paint" marks={marks} showRuns={showRuns} numbered {...(proposal ? { proposal } : {})} />
             ) : (
-              <GridOverlay {...local} mode="track" row={shownRow} column={stitch} marks={marks} showRuns={showRuns} numbered {...(drawing ? {} : { onColumn: onStitch })} />
+              <GridOverlay
+                {...local}
+                mode="track"
+                row={shownRow}
+                column={stitch}
+                marks={marks}
+                showRuns={showRuns}
+                numbered
+                {...(offset === undefined ? {} : { offset })}
+                {...(rowMode ? { rowMode } : {})}
+                {...(colors ? { colors } : {})}
+                {...(drawing ? {} : { onColumn: onStitch })}
+              />
             )
           }
         />

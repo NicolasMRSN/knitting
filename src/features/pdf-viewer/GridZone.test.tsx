@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { createPageGrid, MARK_COLORS, type PageGrid } from '../../domain/pagegrid'
+import { createPageGrid, gridRegion, inRegion, MARK_COLORS, rowBand, type PageGrid } from '../../domain/pagegrid'
+import type { MarkerColors, RowMarkerMode } from '../../domain/projects'
 import { fakeHandle } from './fakePdfEngine'
 import type { PatternInk } from './useStrokes'
 import { GridZone } from './GridZone'
@@ -11,7 +12,6 @@ const grid: PageGrid = createPageGrid({
   name: 'Talon',
   documentId: 'd1',
   page: 2,
-  startRow: 1,
   box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 },
   columns: 10,
   rows: 8,
@@ -19,20 +19,21 @@ const grid: PageGrid = createPageGrid({
 
 interface Options {
   grid?: PageGrid
-  row?: number
   stitch?: number
   showRuns?: boolean
   onCell?: (row: number, column: number) => void
   ink?: PatternInk
   proposal?: readonly string[]
+  rowMode?: RowMarkerMode
+  colors?: MarkerColors
 }
 
-function setup({ grid: shown = grid, row = 1, stitch = 1, showRuns = true, onCell, ink, proposal }: Options = {}) {
+function setup({ grid: shown = grid, stitch = 1,showRuns = true, onCell, ink, proposal, rowMode, colors }: Options = {}) {
   const handle = fakeHandle(4)
   const onStitch = vi.fn()
   const user = userEvent.setup()
   const view = render(
-    <GridZone handle={handle} grid={shown} row={row} stitch={stitch} showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} />,
+    <GridZone handle={handle} grid={shown} stitch={stitch}showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} {...(rowMode ? { rowMode } : {})} {...(colors ? { colors } : {})} />,
   )
   return { user, handle, onStitch, ...view }
 }
@@ -66,14 +67,41 @@ describe('<GridZone />', () => {
   })
 
   it('surligne le rang du diagramme, marque la colonne et numérote la grille', async () => {
-    const { container } = setup({ row: 10, stitch: 3 })
+    const { container } = setup({ stitch: 3 })
     await pageShown()
     const overlay = container.querySelector('.grid-overlay[data-mode="track"]')
     expect(overlay).toBeInTheDocument()
     expect(overlay?.querySelectorAll('.grid-row-number')).toHaveLength(8)
     expect(overlay?.querySelectorAll('.grid-column-number')).toHaveLength(10)
     expect(container.querySelector('.grid-band')).toBeInTheDocument()
-    expect(container.querySelector('.grid-column')).toBeInTheDocument()
+    expect(container.querySelector('.grid-cursor')).toBeInTheDocument()
+  })
+
+  it('surligne la place propre à la grille, d’après les rangs tricotés dessus (retour QA du 12 déc.)', async () => {
+    const worked = createPageGrid({ ...grid, done: 11 })
+    const shown = setup({ grid: worked })
+    await pageShown()
+    // 11 rangs tricotés sur une grille de 8 : on est au 4ᵉ rang du diagramme.
+    const region = gridRegion(worked.box)
+    const top = rowBand(inRegion(worked, region), 4).top * 100
+    expect(Number.parseFloat(shown.container.querySelector<HTMLElement>('.grid-band')?.style.top ?? '')).toBeCloseTo(top)
+  })
+
+  it('reprend le mode et les couleurs choisis pour les marqueurs', async () => {
+    const { container } = setup({ rowMode: 'inverted', colors: { row: '#3a78c2', column: '#2f5d62', veil: '#7846a0' } })
+    await pageShown()
+    expect(container.querySelector<HTMLElement>('.grid-veil')?.style.background).toBe('rgba(120, 70, 160, 0.38)')
+    expect(container.querySelector<HTMLElement>('.grid-cursor')?.style.background).toBe('rgb(47, 93, 98)')
+    expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
+  })
+
+  it('pose le trait là où l’on touche la grille, pas au milieu de la case', async () => {
+    const { onStitch } = setup()
+    await pageShown()
+    tapCenter()
+    const [, offset] = onStitch.mock.calls[0] as [number, number]
+    expect(offset).toBeGreaterThanOrEqual(0)
+    expect(offset).toBeLessThanOrEqual(1)
   })
 
   it('garde la colonne à portée : barre ▶ ◀ toujours présente', async () => {
@@ -178,13 +206,13 @@ describe('<GridZone />', () => {
         const page = surface.querySelector<HTMLElement>('.notes-page') as HTMLElement
         const [tx = 0] = page.style.transform.split(',').map((part) => Number.parseFloat(part.replace('translate(', '')))
         const scale = Number.parseFloat(page.style.transform.split('scale(')[1] ?? '1')
-        // Le marqueur couvre toute sa colonne : on regarde son milieu.
-        const column = surface.querySelector<HTMLElement>('.grid-column')
-        const x1 = (Number.parseFloat(column?.style.left ?? '') + Number.parseFloat(column?.style.width ?? '') / 2) / 100
+        // Le trait est au milieu de sa colonne tant qu'on ne l'a pas posé ailleurs.
+        const cursor = surface.querySelector<HTMLElement>('.grid-cursor')
+        const x1 = Number.parseFloat(cursor?.style.left ?? '') / 100
         return tx + x1 * Number.parseFloat(page.style.width) * scale
       }
       expect(columnScreenX()).toBeGreaterThan(0)
-      view.rerender(<GridZone handle={view.handle} grid={grid} row={1} stitch={10} showRuns onStitch={view.onStitch} />)
+      view.rerender(<GridZone handle={view.handle} grid={grid} stitch={10} showRuns onStitch={view.onStitch} />)
       await waitFor(() => {
         expect(columnScreenX()).toBeGreaterThan(0)
         expect(columnScreenX()).toBeLessThan(360)

@@ -22,11 +22,10 @@
 
 /* Épaisseur constante à l'écran : --ik = 1 / zoom. Le quadrillage ne disparaît jamais. */
 .grid-lines { fill: none; stroke: rgba(70, 55, 40, .3); stroke-width: calc(1.1px * var(--ik, 1)); pointer-events: none; }
-.row-highlight { fill: rgba(255, 238, 130, .3); stroke: #d49a00; stroke-width: calc(2.5px * var(--ik, 1)); pointer-events: none; }
-.row-highlight.inverted { fill: none; stroke: var(--accent); stroke-width: calc(2px * var(--ik, 1)); }
-.row-dim { fill: rgba(34, 28, 42, .4); pointer-events: none; }
-.col-band { fill: rgba(217, 102, 63, .13); pointer-events: none; }
-.col-line { stroke: var(--accent); stroke-width: calc(3px * var(--ik, 1)); pointer-events: none; }
+/* Couleurs au choix (posées en style par ChartOverlay) : ici, seulement les épaisseurs. */
+.row-highlight { stroke-width: calc(2.5px * var(--ik, 1)); pointer-events: none; }
+.row-dim { pointer-events: none; }
+.col-line { stroke-width: calc(3px * var(--ik, 1)); pointer-events: none; }
 .here-cell { fill: none; stroke: var(--primary); stroke-width: calc(3px * var(--ik, 1)); pointer-events: none; }
 .sample-cell { fill: none; stroke: var(--accent); stroke-width: calc(4px * var(--ik, 1)); stroke-dasharray: calc(8px * var(--ik, 1)) calc(5px * var(--ik, 1)); pointer-events: none; }
 

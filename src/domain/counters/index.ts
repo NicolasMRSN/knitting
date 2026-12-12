@@ -1,3 +1,5 @@
 export * from './counters'
-export { createTracker, reduce } from './reducer'
+export * from './links'
+export { createTracker, MAX_TAPS, MAX_TRAIL_ROWS, MIDDLE_OFFSET, reduce } from './reducer'
+export { advancedOn } from './trail'
 export type * from './types'

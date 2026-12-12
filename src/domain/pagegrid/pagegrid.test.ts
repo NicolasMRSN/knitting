@@ -7,6 +7,8 @@ import {
   clearMarks,
   columnBand,
   createPageGrid,
+  cursorAt,
+  cursorX,
   customMarkColors,
   parseMarkColor,
   gridRegion,
@@ -33,7 +35,7 @@ const grid = createPageGrid(base)
 
 describe('createPageGrid', () => {
   it('garde ce qu’on lui donne quand c’est valide', () => {
-    expect(grid).toEqual({ id: 'g1', name: 'Grille 1', documentId: 'd1', page: 4, box, columns: 10, rows: 8, startRow: 1 })
+    expect(grid).toEqual({ id: 'g1', name: 'Grille 1', documentId: 'd1', page: 4, box, columns: 10, rows: 8, done: 0 })
   })
 
   it('range le nom (espaces) et donne un nom par défaut', () => {
@@ -41,16 +43,15 @@ describe('createPageGrid', () => {
     expect(createPageGrid({ ...base, name: '   ' }).name).toBe('Grille')
   })
 
-  it('garde un rang de départ et des cases colorées valides', () => {
-    const made = createPageGrid({ ...base, startRow: 13, marks: { '2,3': orange as string } })
-    expect(made.startRow).toBe(13)
-    expect(made.marks).toEqual({ '2,3': orange })
+  it('garde les rangs déjà tricotés, le groupe et des cases colorées valides', () => {
+    const made = createPageGrid({ ...base, done: 13, link: '1', marks: { '2,3': orange as string } })
+    expect(made).toMatchObject({ done: 13, link: '1', marks: { '2,3': orange } })
   })
 
   it.each([
     ['sans identifiant', { id: '' }],
-    ['rang de départ 0', { startRow: 0 }],
-    ['rang de départ décimal', { startRow: 1.5 }],
+    ['des rangs tricotés négatifs', { done: -1 }],
+    ['des rangs tricotés décimaux', { done: 1.5 }],
     ['case colorée hors grille', { marks: { '9,1': orange as string } }],
     ['case colorée mal écrite', { marks: { 'a,b': orange as string } }],
     ['couleur hors palette', { marks: { '1,1': 'url(http://x)' } }],
@@ -98,25 +99,36 @@ describe('couleurs au choix (retour QA du 12 déc.)', () => {
   })
 })
 
+describe('curseur de colonne : une place libre dans la grille (retour QA du 12 déc.)', () => {
+  // Cadre 0,2–0,8, 10 colonnes de 0,06, colonne 1 à droite.
+  it('dit la colonne sous le trait et sa place dans la case', () => {
+    expect(cursorAt(grid, 0.755)).toMatchObject({ column: 1 })
+    expect(cursorAt(grid, 0.755).offset).toBeCloseTo(0.25)
+    expect(cursorAt(grid, 0.2).column).toBe(10)
+  })
+
+  it('reste au bord de la grille quand le doigt en sort', () => {
+    // Arrondis des flottants : la place dans la case est comparée à peu près.
+    expect(cursorAt(grid, 0).column).toBe(10)
+    expect(cursorAt(grid, 0).offset).toBeCloseTo(0)
+    expect(cursorAt(grid, 1).column).toBe(1)
+    expect(cursorAt(grid, 1).offset).toBeCloseTo(1)
+  })
+
+  it('retrouve la position dans la page', () => {
+    expect(cursorX(grid, 1, 0.25)).toBeCloseTo(0.755)
+    expect(cursorX(grid, 10, 0.5)).toBeCloseTo(0.23)
+  })
+})
+
 describe('gridRow', () => {
-  it('suit le rang du projet et recommence le diagramme quand il est fini', () => {
-    expect(gridRow(grid, 1)).toBe(1)
-    expect(gridRow(grid, 8)).toBe(8)
-    expect(gridRow(grid, 9)).toBe(1)
-    expect(gridRow(grid, 20)).toBe(4)
-  })
-
-  it('part du rang où l’on a choisi de suivre la grille', () => {
-    const later = createPageGrid({ ...base, startRow: 13 })
-    expect(gridRow(later, 13)).toBe(1)
-    expect(gridRow(later, 20)).toBe(8)
-    expect(gridRow(later, 21)).toBe(1)
-  })
-
-  it('reste dans la grille avant le rang de départ (on a reculé)', () => {
-    const later = createPageGrid({ ...base, startRow: 13 })
-    expect(gridRow(later, 12)).toBe(8)
-    expect(gridRow(later, 5)).toBe(1)
+  it.each([
+    [0, 1],
+    [7, 8],
+    [8, 1],
+    [19, 4],
+  ])('après %i rangs tricotés sur la grille, on est au rang %i (le diagramme recommence quand il est fini)', (done, row) => {
+    expect(gridRow(createPageGrid({ ...base, done }))).toBe(row)
   })
 })
 

@@ -4,9 +4,10 @@
  * Tout est immuable ; l'horloge est toujours passée en paramètre (aucune date cachée).
  */
 import type { MagicMarker, Overrides } from '../charts'
-import { createTracker, type TrackerState } from '../counters'
+import { createTracker, linkedWith, linkItems, pruneLinks, reduce, type TrackerEvent, type TrackerState } from '../counters'
 import { clearMarks, createPageGrid, paintMarks, pruneMarks, toggleMark, type PageGrid } from '../pagegrid'
 import { MAX_TOTAL_ROWS, totalRowsOf, type Section } from './sections'
+import type { MarkerStyle } from './style'
 
 export type RowMarkerMode = 'band' | 'inverted' | 'off'
 
@@ -25,6 +26,8 @@ export interface Project {
   readonly overrides: Overrides
   readonly showRunCounts: boolean
   readonly rowMode: RowMarkerMode
+  /** Couleurs choisies pour les marqueurs ; absent : celles de départ (`markerStyleOf`). */
+  readonly markerStyle?: MarkerStyle
   /** `false` pour un patron écrit, sans grille. Absent (projets antérieurs) = avec grille : voir `showsChart`. */
   readonly hasChart?: boolean
   /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
@@ -153,12 +156,16 @@ export function editWrittenProject(
 
 // ─── Grilles repérées sur le PDF (patron écrit) ────────────────────────────────────────────────
 
-/** Ce qu'on peut changer d'une grille déjà repérée ; l'identité, le rang de départ et les cases colorées ont leurs propres opérations. */
+/** Ce qu'on peut changer d'une grille déjà repérée ; l'identité, la place, les liens et les cases colorées ont leurs propres opérations. */
 export type GridPatch = Partial<Pick<PageGrid, 'name' | 'documentId' | 'page' | 'box' | 'columns' | 'rows' | 'columnCuts' | 'rowCuts' | 'marks'>>
 
-/** Un projet enregistré avant les grilles multiples : une seule grille, sans nom ni rang de départ. */
-export type LegacyProject = Project & {
-  readonly pageGrid?: Omit<PageGrid, 'id' | 'name' | 'startRow' | 'marks'>
+/** Une grille enregistrée avant qu'elle ne garde sa place : elle partait d'un rang du projet (`startRow`). */
+type StoredGrid = Omit<PageGrid, 'done'> & { readonly done?: number; readonly startRow?: number }
+
+/** Un projet enregistré avec une seule grille (`pageGrid`, sans nom), ou avec des grilles sans place propre. */
+export type LegacyProject = Omit<Project, 'pageGrids'> & {
+  readonly pageGrids?: readonly StoredGrid[]
+  readonly pageGrid?: Omit<PageGrid, 'id' | 'name' | 'done' | 'link' | 'marks'>
 }
 
 const gridsOf = (project: Project): readonly PageGrid[] => project.pageGrids ?? []
@@ -197,22 +204,53 @@ function replaceGrid(project: Project, next: PageGrid, now: number): Project {
   }
 }
 
-/**
- * Suit une grille : son rang 1 est le rang courant (elle repart de là, puis se répète) et ses colonnes
- * deviennent celles du suivi. Même projet quand elle est déjà suivie.
- */
+/** Suit une grille : on la retrouve où on l'avait laissée, et ses colonnes deviennent celles du suivi. Même projet quand elle est déjà suivie. */
 export function followPageGrid(project: Project, gridId: string, now: number): Project {
   requireWritten(project)
   const grid = findGrid(project, gridId)
   if (project.activeGridId === gridId) return project
+  return { ...project, activeGridId: gridId, tracker: followedBy(project.tracker, grid.columns), updatedAt: stamped(project, now) }
+}
+
+/** La grille suivie et celles qui se tricotent sur les mêmes rangs. */
+export const shownGridIds = (project: Project): readonly string[] =>
+  project.activeGridId === undefined ? [] : linkedWith(gridsOf(project), project.activeGridId).map((grid) => grid.id)
+
+/** Lie deux grilles qui se tricotent sur les mêmes rangs, ou sort la seconde du groupe. Chacune garde sa place. */
+export function linkPageGrids(project: Project, gridId: string, otherId: string, linked: boolean, now: number): Project {
+  requireWritten(project)
+  findGrid(project, gridId)
+  findGrid(project, otherId)
+  const grids = linkItems(gridsOf(project), gridId, otherId, linked)
+  return grids === gridsOf(project) ? project : { ...project, pageGrids: grids, updatedAt: stamped(project, now) }
+}
+
+/** Corrige la place d'une grille (rangs tricotés dessus) sans toucher au rang du projet. */
+export function setPageGridDone(project: Project, gridId: string, done: number, now: number): Project {
+  requireWritten(project)
+  const grid = findGrid(project, gridId)
+  return replaceGrid(project, createPageGrid({ ...grid, done: Math.max(0, done) }), now)
+}
+
+/**
+ * Applique un événement du suivi. Un rang suivant ou précédent fait aussi avancer ou reculer la place de la grille suivie et de
+ * ses grilles liées : le rang du projet, lui, ne compte qu'une fois.
+ */
+export function trackProject(project: Project, event: TrackerEvent, now: number): Project {
+  const onRows =
+    event.type === 'NEXT_ROW'
+      ? { type: event.type, grids: shownGridIds(project) }
+      : event.type === 'PREV_ROW'
+        ? { type: event.type, grids: shownGridIds(project), stuck: gridsOf(project).filter((grid) => grid.done === 0).map((grid) => grid.id) }
+        : event
+  const { state, grids = [] } = reduce(project.tracker, onRows)
+  if (state === project.tracker) return project
+  const moved: Project = { ...project, tracker: state, updatedAt: stamped(project, now) }
+  if (grids.length === 0 || !project.pageGrids) return moved
+  const step = event.type === 'NEXT_ROW' ? 1 : -1
   return {
-    ...project,
-    pageGrids: gridsOf(project).map((candidate) =>
-      candidate.id === gridId ? { ...grid, startRow: project.tracker.row } : candidate,
-    ),
-    activeGridId: gridId,
-    tracker: followedBy(project.tracker, grid.columns),
-    updatedAt: stamped(project, now),
+    ...moved,
+    pageGrids: project.pageGrids.map((grid) => (grids.includes(grid.id) ? { ...grid, done: Math.max(0, grid.done + step) } : grid)),
   }
 }
 
@@ -237,19 +275,36 @@ export function updatePageGrid(project: Project, gridId: string, patch: GridPatc
   return replaceGrid(project, createPageGrid({ ...merged, marks: pruneMarks(patch.marks ?? grid.marks, merged.columns, merged.rows) }), now)
 }
 
+/** Les compteurs d'une grille retirée reviennent à tout le projet, avec leur valeur. */
+const released = (tracker: TrackerState, gridId: string): TrackerState =>
+  tracker.counters.reduce(
+    (state, counter) =>
+      counter.kind !== 'manual' && counter.gridId === gridId ? reduce(state, { type: 'SET_COUNTER_GRID', id: counter.id, gridId: null }).state : state,
+    tracker,
+  )
+
 /** Retire une grille. Si c'était la suivie, la première restante prend le relais ; sans grille, une seule colonne comme avant. */
+export function removeDocumentGrids(project: Project, documentId: string, now: number): Project {
+  return (project.pageGrids ?? [])
+    .filter((grid) => grid.documentId === documentId)
+    .reduce((current, grid) => removePageGrid(current, grid.id, now), project)
+}
+
 export function removePageGrid(project: Project, gridId: string, now: number): Project {
   requireWritten(project)
   findGrid(project, gridId)
-  const remaining = gridsOf(project).filter((grid) => grid.id !== gridId)
+  const remaining = pruneLinks(gridsOf(project).filter((grid) => grid.id !== gridId))
   const { pageGrids: previousGrids, activeGridId: previousActive, ...rest } = project
   void previousGrids
   void previousActive
-  const first = remaining[0]
+  const tracker = released(project.tracker, gridId)
+  // Celle qui se tricotait avec la grille retirée prend le relais avant toute autre.
+  const partner = linkedWith(gridsOf(project), gridId).find((grid) => grid.id !== gridId)
+  const first = remaining.find((grid) => grid.id === partner?.id) ?? remaining[0]
   if (!first) {
-    return { ...rest, tracker: followedBy(project.tracker, 1), updatedAt: stamped(project, now) }
+    return { ...rest, tracker: followedBy(tracker, 1), updatedAt: stamped(project, now) }
   }
-  const kept: Project = { ...rest, pageGrids: remaining, tracker: project.tracker, updatedAt: stamped(project, now) }
+  const kept: Project = { ...rest, pageGrids: remaining, tracker, updatedAt: stamped(project, now) }
   if (project.activeGridId !== gridId) return { ...kept, activeGridId: project.activeGridId as string }
   return followPageGrid(kept, first.id, now)
 }
@@ -282,12 +337,27 @@ export function clearGridMarks(project: Project, gridId: string, color: string |
   return replaceGrid(project, createPageGrid({ ...grid, marks: clearMarks(grid.marks, color) }), now)
 }
 
-/** Range l'ancienne grille unique d'un projet enregistré dans la liste, suivie, avec un nom. Sans effet sur un projet à jour. */
+/**
+ * Met à jour un projet enregistré : l'ancienne grille unique va dans la liste, suivie, avec un nom ; une grille sans place propre
+ * en reçoit une. La grille suivie garde son rang affiché (rangs depuis son départ), les autres repartaient de toute façon de 0.
+ * Sans effet sur un projet à jour.
+ */
 export function migrateProject(project: LegacyProject): Project {
   const { pageGrid, ...rest } = project
-  if (!pageGrid) return project
-  const id = `${project.id}-grille-1`
-  return { ...rest, pageGrids: [createPageGrid({ id, name: 'Grille 1', ...pageGrid })], activeGridId: id }
+  const rowsSince = (startRow: number): number => Math.max(0, project.tracker.row - startRow)
+  if (pageGrid) {
+    const id = `${project.id}-grille-1`
+    const grid = createPageGrid({ id, name: 'Grille 1', ...pageGrid, done: rowsSince(1) })
+    return { ...rest, pageGrids: [grid], activeGridId: id }
+  }
+  if (!project.pageGrids?.some((grid) => grid.done === undefined)) return project as Project
+  const pageGrids = project.pageGrids.map(({ startRow = 1, done, ...grid }) => {
+    const since = project.tracker.row - startRow
+    // Revenu avant le rang de départ, l'ancien affichage repartait de la fin de la grille : on garde ce qu'il montrait.
+    const followed = since >= 0 ? since : ((since % grid.rows) + grid.rows) % grid.rows
+    return { ...grid, done: done ?? (grid.id === project.activeGridId ? followed : 0) }
+  })
+  return { ...rest, pageGrids }
 }
 
 /**

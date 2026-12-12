@@ -33,7 +33,7 @@ describe('base IndexedDB', () => {
     const fetched = await repository.get('w1')
     expect(fetched).toEqual(listed)
     expect(fetched).not.toHaveProperty('pageGrid')
-    expect(fetched?.pageGrids).toMatchObject([{ documentId: 'd1', page: 2, columns: 6, rows: 4, startRow: 1 }])
+    expect(fetched?.pageGrids).toMatchObject([{ documentId: 'd1', page: 2, columns: 6, rows: 4, done: 0 }])
     expect(fetched?.activeGridId).toBe(fetched?.pageGrids?.[0]?.id)
     repository.close()
   })

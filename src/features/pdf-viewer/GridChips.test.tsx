@@ -10,7 +10,7 @@ const talon = gridOf('g1', 'Talon')
 const pied = gridOf('g2', 'Pied')
 
 function setup(props: { grids?: readonly PageGrid[]; activeId?: string; adding?: boolean; canAdd?: boolean } = {}) {
-  const callbacks = { onAdd: vi.fn(), onFollow: vi.fn(), onRename: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn() }
+  const callbacks = { onAdd: vi.fn(), onFollow: vi.fn(), onRename: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onLink: vi.fn(), onDone: vi.fn() }
   const user = userEvent.setup()
   render(<GridChips grids={props.grids ?? [talon, pied]} activeId={props.activeId ?? 'g1'} adding={props.adding ?? false} canAdd={props.canAdd ?? true} {...callbacks} />)
   return { user, ...callbacks }
@@ -102,5 +102,57 @@ describe('<GridChips />', () => {
   it('« ＋ Grille » est là même sans aucune grille encore', () => {
     setup({ grids: [] })
     expect(screen.getByRole('button', { name: 'Ajouter une grille' })).toBeEnabled()
+  })
+
+  describe('grilles tricotées sur les mêmes rangs (retour QA du 12 déc.)', () => {
+    const linkedTalon = createPageGrid({ ...talon, link: '1' })
+    const linkedPied = createPageGrid({ ...pied, link: '1' })
+    const jambe = gridOf('g3', 'Jambe')
+
+    it('signale les grilles liées d’un 🔗, dit aussi aux lecteurs d’écran', () => {
+      setup({ grids: [linkedTalon, linkedPied, jambe] })
+      expect(screen.getByRole('button', { name: /^Talon · suivie, liée/ })).toHaveTextContent('🔗')
+      expect(screen.getByRole('button', { name: /^Pied, liée/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Jambe' })).not.toHaveTextContent('🔗')
+    })
+
+    it('la fiche propose les autres grilles à cocher, les liées déjà cochées', async () => {
+      const { user, onLink } = setup({ grids: [linkedTalon, linkedPied, jambe] })
+      await user.click(screen.getByRole('button', { name: /^Talon/ }))
+      const boxes = screen.getByRole('group', { name: 'Se tricote sur les mêmes rangs que' })
+      expect(within(boxes).getByRole('checkbox', { name: 'Pied' })).toBeChecked()
+      expect(within(boxes).getByRole('checkbox', { name: 'Jambe' })).not.toBeChecked()
+      await user.click(within(boxes).getByRole('checkbox', { name: 'Jambe' }))
+      expect(onLink).toHaveBeenLastCalledWith('g1', 'g3', true)
+      await user.click(within(boxes).getByRole('checkbox', { name: 'Pied' }))
+      expect(onLink).toHaveBeenLastCalledWith('g1', 'g2', false)
+    })
+
+    it('une seule grille : rien à cocher', async () => {
+      const { user } = setup({ grids: [talon] })
+      await user.click(screen.getByRole('button', { name: /^Talon/ }))
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    })
+
+    it('corrige la place dans la grille sans toucher au grand « Rang »', async () => {
+      // 11 rangs tricotés sur 8 : au 4ᵉ rang de la grille.
+      const { user, onDone } = setup({ grids: [createPageGrid({ ...talon, done: 11 })] })
+      await user.click(screen.getByRole('button', { name: /^Talon/ }))
+      expect(screen.getByRole('status', { name: 'Rang de la grille' })).toHaveTextContent('4')
+      expect(screen.getByRole('status', { name: 'Rangs tricotés ici' })).toHaveTextContent('11')
+      await user.click(screen.getByRole('button', { name: 'Rang de la grille : plus' }))
+      expect(onDone).toHaveBeenLastCalledWith('g1', 12)
+      await user.click(screen.getByRole('button', { name: 'Rang de la grille : moins' }))
+      expect(onDone).toHaveBeenLastCalledWith('g1', 10)
+      await user.click(screen.getByRole('button', { name: 'Rangs tricotés ici : moins' }))
+      expect(onDone).toHaveBeenLastCalledWith('g1', 10)
+    })
+
+    it('ne sort pas de la grille : bornes au premier et au dernier rang, rien sous zéro', async () => {
+      const { user } = setup({ grids: [talon] })
+      await user.click(screen.getByRole('button', { name: /^Talon/ }))
+      expect(screen.getByRole('button', { name: 'Rang de la grille : moins' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Rangs tricotés ici : moins' })).toBeDisabled()
+    })
   })
 })

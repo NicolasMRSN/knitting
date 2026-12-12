@@ -26,6 +26,13 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     return () => opener?.focus()
   }, [])
 
+  // Quand le bouton qui avait le focus disparaît ou se désactive, il retombe sur la page : Échap et Tab ne seraient plus entendus.
+  useEffect(() => {
+    const panel = panelRef.current
+    const active = document.activeElement
+    if (panel && (active === document.body || (active && panel.contains(active) && active.matches(':disabled')))) panel.focus()
+  })
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.stopPropagation()
@@ -37,7 +44,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     if (!first || !last) return
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -54,7 +61,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div ref={panelRef} className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={handleKeyDown}>
+      <div ref={panelRef} className="sheet" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={handleKeyDown}>
         <header className="sheet-head">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="sheet-close" aria-label="Fermer" onClick={onClose}>

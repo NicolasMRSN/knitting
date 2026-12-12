@@ -14,6 +14,9 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .actions { display: grid; grid-template-columns: 56px 1fr; gap: 8px; }
 .actions button { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; font-weight: 700; }
 .actions button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+/* Sous « Rang suivant » : la place dans la grille suivie, sur une ligne. */
+.actions button.primary small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; color: #fff; font-size: .74rem; font-weight: 600; }
+.actions button.primary { min-width: 0; }
 .actions button:disabled { opacity: .4; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -35,7 +38,7 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .sheet h2 { margin: 0; font-size: 1.15rem; }
 .sheet-close { min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 1rem; color: var(--ink); }
 .sheet label { font-size: .8rem; font-weight: 700; color: #4a4453; display: grid; gap: 4px; }
-.sheet input[type='text'], .sheet input[type='number'] { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #b9b0a4; font-size: 1rem; color: var(--ink); background: #fff; }
+.sheet input[type='text'], .sheet input[type='number'], .sheet select { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #b9b0a4; font-size: 1rem; color: var(--ink); background: #fff; }
 .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .sheet-actions button, .sheet-secondary button { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; color: var(--ink); }
 .sheet-actions button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
@@ -43,12 +46,41 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .sheet-secondary button.danger { color: #9b2a10; border-color: #e7b4a5; }
 .sheet-secondary button.danger.armed { background: #9b2a10; color: #fff; border-color: #9b2a10; }
 .sheet-info { margin: 0; font-size: .85rem; color: #4a4453; }
+.sheet h3.sheet-label { margin: 2px 0 0; font-size: .85rem; }
+.sheet-segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.sheet-segments button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.sheet-segments button[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #fff; }
+/* Une case à cocher et son texte sur une ligne, à portée de doigt. */
+.sheet label.sheet-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .88rem; }
+.sheet-check input { width: 24px; height: 24px; flex: none; }
+/* Corriger sa place : − valeur ＋ sur une ligne. */
+.place-step { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px 44px; align-items: center; gap: 6px; font-size: .88rem; font-weight: 600; }
+.place-step button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.place-step button:disabled { opacity: .4; }
+.place-step output { text-align: center; font-weight: 700; }
+/* « Documents et grilles » : un nom, puis ses actions. */
+.sheet-line { display: flex; align-items: center; gap: 6px; font-size: .88rem; font-weight: 600; }
+.sheet-line span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet-line button { flex: none; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); }
+.sheet-line button:disabled { opacity: .55; }
+.sheet-line button.danger.armed { background: #a3231c; border-color: #a3231c; color: #fff; }
+/* Le bandeau des pages et, à sa gauche, le bouton des documents. */
+.doc-row { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.doc-row .pdf-strip { flex: 1; min-width: 0; }
+.docs-button { flex: none; max-width: 112px; height: 44px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font: inherit; font-size: .76rem; font-weight: 700; color: var(--ink); }
+.marker-other input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.docs-button:disabled { opacity: .4; }
+/* Le champ est invisible : c'est sa pastille qui montre le focus clavier. */
+.marker-other:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sheet-error { margin: 0; font-size: .85rem; font-weight: 700; color: #9b2a10; }
 .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 120px; overflow-y: auto; }
 .tile { display: flex; align-items: stretch; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-height: 52px; }
 .tile.due { border: 2px solid var(--accent); background: #fff1e8; }
 .tile-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'nm val' 'info val'; align-items: center; column-gap: 6px; padding: 2px 8px; border: 0; background: none; text-align: left; color: var(--ink); font: inherit; }
 .tile-name { grid-area: nm; font-size: .7rem; color: #5b5466; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Sans ligne d'info (compteur à la main, deux boutons), le nom a la place de tenir sur deux lignes. */
+.tile-main:not(:has(.tile-info)) { column-gap: 4px; padding: 2px 4px; }
+.tile-main:not(:has(.tile-info)) .tile-name { grid-row: 1 / -1;display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .tile-value { grid-area: val; font-size: 1.35rem; font-weight: 800; line-height: 1; }
 .tile-value small { font-size: .72rem; color: #5b5466; font-weight: 600; }
 .tile-info { grid-area: info; font-size: .68rem; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -239,7 +271,10 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-band { position: absolute; background: rgba(242, 183, 5, .22); outline: calc(1.5px / var(--page-scale, 1)) solid #8a5a00; pointer-events: none; }
 /* Cases proposées par la reconnaissance : bord plein et fond vif, jamais confondues avec une case déjà colorée. */
 .grid-proposal { fill: rgba(255, 106, 0, .55); stroke: #b8430a; stroke-width: 2; }
-.grid-column { position: absolute; background: rgba(217, 102, 63, .14); outline: calc(1.5px / var(--page-scale, 1)) solid #b8430a; pointer-events: none; }
+/* Rang « inversé » : un voile translucide sur les autres rangs, le rang en cours reste nu. */
+.grid-veil { position: absolute; pointer-events: none; }
+/* Le trait de colonne, posé librement : fin, de la couleur choisie, liseré de blanc pour se voir sur une case sombre. */
+.grid-cursor { position: absolute; width: calc(3px / var(--page-scale, 1)); transform: translateX(-50%); box-shadow: 0 0 0 calc(1px / var(--page-scale, 1)) rgba(255, 255, 255, .85); pointer-events: none; }
 /* Les poignées gardent 44 px à l'écran quel que soit le zoom de la page (--page-scale). */
 .grid-handle { position: absolute; width: calc(44px / var(--page-scale, 1)); height: calc(44px / var(--page-scale, 1)); transform: translate(-50%, -50%); border-radius: 50%; border: 0; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; }
 .grid-handle, .grid-column-handle, .grid-run, .grid-name { z-index: 2; }
@@ -247,6 +282,7 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-handle:focus-visible { outline: calc(3px / var(--page-scale, 1)) solid var(--primary); outline-offset: calc(2px / var(--page-scale, 1)); }
 /* Le marqueur de colonne qu'on attrape : bande tactile de 44 px à l'écran sur le trait, sur toute la hauteur de la grille. */
 .grid-column-handle { position: absolute; width: calc(44px / var(--page-scale, 1)); transform: translateX(-50%); pointer-events: auto; touch-action: none; cursor: ew-resize; background: transparent; }
+.grid-column-handle::after { content: ''; position: absolute; left: 50%; bottom: 0; width: calc(14px / var(--page-scale, 1)); height: calc(14px / var(--page-scale, 1)); transform: translate(-50%, 50%); border-radius: 50%; background: var(--cursor-color); border: calc(2px / var(--page-scale, 1)) solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
 .grid-column-handle:focus-visible { outline: calc(3px / var(--page-scale, 1)) solid var(--primary); outline-offset: calc(-3px / var(--page-scale, 1)); }
 .grid-chips .chip.add { border-style: dashed; color: var(--primary); }
 .grid-bar { display: grid; gap: 6px; padding: 8px; background: #f6f1ea; border-top: 1px solid var(--line); }
@@ -308,6 +344,8 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-row-number, .grid-column-number { font-size: calc(11px / var(--page-scale, 1)); color: #5b5466; }
 .grid-row-number { transform: translate(0, -50%); padding-right: calc(10px / var(--page-scale, 1)); white-space: nowrap; }
 .grid-column-number { transform: translate(-50%, 0); padding-bottom: calc(4px / var(--page-scale, 1)); }
+/* Le numéro de la colonne du trait : une pastille de la couleur choisie, au-dessus de ses voisins. */
+.grid-column-number.current { z-index: 2; padding: 0 calc(6px / var(--page-scale, 1)); margin-bottom: calc(3px / var(--page-scale, 1)); border-radius: 99px; line-height: 1.45; white-space: nowrap; }
 .grid-paint .magic-close { width: auto; min-width: 44px; height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 700; }
 .grid-paint .magic-numbers { align-items: flex-start; }
 .grid-paint button.danger { min-height: 44px; border-radius: 12px; border: 1px solid #e7b4a5; background: var(--surface); font: inherit; font-weight: 700; color: #9b2a10; }

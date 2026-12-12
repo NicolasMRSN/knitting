@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { reduce, type TrackerEvent } from '../../domain/counters'
-import { touchProject, updateProject, type Project, type ProjectPatch, type ProjectRepository } from '../../domain/projects'
+import type { TrackerEvent } from '../../domain/counters'
+import { touchProject, trackProject, updateProject, type Project, type ProjectPatch, type ProjectRepository } from '../../domain/projects'
 
 const STORAGE_UNAVAILABLE =
   "Le stockage de l'appareil est indisponible : le suivi ne sera pas conservé. Exportez une sauvegarde dès que possible."
@@ -85,8 +85,8 @@ export function useProject(
   const dispatch = useCallback(
     (event: TrackerEvent) => {
       const at = now()
-      // Les rappels déclenchés (`triggered`) seront affichés par l'UI des compteurs.
-      setProject((current) => current && updateProject(current, { tracker: reduce(current.tracker, event).state }, at))
+      // Un rang suivant ou précédent fait aussi avancer les grilles tricotées sur ce rang.
+      setProject((current) => current && trackProject(current, event, at))
     },
     [now],
   )

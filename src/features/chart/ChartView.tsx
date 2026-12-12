@@ -19,8 +19,9 @@ import {
   type Point,
   type View,
 } from '../../domain/charts'
+import { MIDDLE_OFFSET } from '../../domain/counters'
+import { DEFAULT_MARKER_STYLE, markerColorsOf, readableOn, type MarkerColors, type RowMarkerMode } from '../../domain/projects'
 import { ChartCells } from './ChartCells'
-import type { RowMarkerMode } from '../../domain/projects'
 import { GridLines, RowOverlay } from './ChartOverlay'
 import { CELL_HEIGHT, CELL_WIDTH, geometryOf } from './demoChart'
 import { useChartView } from './useChartView'
@@ -35,6 +36,9 @@ const WHEEL_ZOOM_SPEED = 0.01
 const LABEL_MARGIN_PX = 12
 const GRIP_RADIUS_PX = 13
 const NO_OVERRIDES: Overrides = {}
+const DEFAULT_COLORS = markerColorsOf(DEFAULT_MARKER_STYLE, 1)
+/** Crans du trait dans une case. */
+const OFFSET_STEPS = 20
 
 type Gesture =
   | { readonly type: 'pan'; readonly origin: Point; readonly view: View; moved: boolean }
@@ -48,7 +52,11 @@ interface ChartViewProps {
   readonly row: number
   readonly stitch: number
   readonly mode: RowMarkerMode
-  readonly onSelectColumn: (stitch: number) => void
+  /** Place du trait dans sa colonne (0 à 1) et couleurs choisies pour les marqueurs. */
+  readonly offset?: number | undefined
+  readonly colors?: MarkerColors
+  /** `offset` absent : on change de colonne sans déplacer le trait dans la case (clavier). */
+  readonly onSelectColumn: (stitch: number, offset?: number) => void
   /** Édition des marqueurs : un tap renvoie la case touchée au lieu de marquer la colonne (pas de double-tap de zoom). */
   readonly onTapCell?: ((cell: { readonly row: number; readonly stitch: number }) => void) | undefined
   /** Case d'exemple à entourer pendant l'édition. */
@@ -93,6 +101,8 @@ export function ChartView({
   row,
   stitch,
   mode,
+  offset = MIDDLE_OFFSET,
+  colors = DEFAULT_COLORS,
   onSelectColumn,
   onTapCell,
   sample = null,
@@ -191,6 +201,14 @@ export function ChartView({
     }
   }
 
+  /** La colonne sous un point du conteneur, et la place du point dans la case (par crans : pas une écriture par pixel). */
+  const cursorUnder = (screenX: number) => {
+    const shown = current()
+    const column = columnAt(frame as NonNullable<typeof frame>, shown, screenX)
+    const inCell = ((screenX - shown.x) / shown.scale - colLeft(geometry, column)) / CELL_WIDTH
+    return { column, offset: Math.round(Math.min(1, Math.max(0, inCell)) * OFFSET_STEPS) / OFFSET_STEPS }
+  }
+
   // Un tap marque la colonne (après un court délai pour laisser place au double-tap) ; double-tap : tout voir ⇄ zoom de travail.
   const handleTap = (point: Point) => {
     if (!frame) return
@@ -209,9 +227,9 @@ export function ChartView({
       return
     }
     lastTap.current = { time: now, x: point.x, y: point.y }
-    const column = columnAt(frame, current(), point.x)
+    const place = cursorUnder(point.x)
     clearTimeout(tapTimer.current)
-    tapTimer.current = setTimeout(() => onSelectColumn(column), TAP_MS)
+    tapTimer.current = setTimeout(() => onSelectColumn(place.column, place.offset), TAP_MS)
   }
 
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
@@ -231,7 +249,9 @@ export function ChartView({
 
   // Poignée de colonne : glisser dans la bande de numéros.
   const selectColumnAt = (event: PointerEvent<HTMLDivElement>) => {
-    if (frame) onSelectColumn(columnAt(frame, current(), toLocal(event).x))
+    if (!frame) return
+    const place = cursorUnder(toLocal(event).x)
+    onSelectColumn(place.column, place.offset)
   }
   const handleStripDown = (event: PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -270,8 +290,9 @@ export function ChartView({
   }
   const gripX = Math.max(
     GRIP_RADIUS_PX,
-    Math.min(viewportSize.width - GRIP_RADIUS_PX, view.x + (colLeft(geometry, stitch) + CELL_WIDTH / 2) * scale),
+    Math.min(viewportSize.width - GRIP_RADIUS_PX, view.x + (colLeft(geometry, stitch) + CELL_WIDTH * offset) * scale),
   )
+  const columnPill = { background: colors.column, color: readableOn(colors.column) }
 
   const contentStyle = {
     width: chart.cols * CELL_WIDTH,
@@ -298,11 +319,11 @@ export function ChartView({
           onKeyDown={handleStripKey}
         >
           {colLabels.map(({ c, x }) => (
-            <span key={c} className={c === stitch ? 'on' : undefined} style={{ transform: `translateX(${x.toFixed(1)}px)` }} aria-hidden="true">
+            <span key={c} className={c === stitch ? 'on' : undefined} style={{ transform: `translateX(${x.toFixed(1)}px)`, ...(c === stitch ? columnPill : {}) }} aria-hidden="true">
               {c}
             </span>
           ))}
-          <div className="grip" style={{ transform: `translateX(${gripX.toFixed(1)}px)` }} aria-hidden="true">
+          <div className="grip" style={{ transform: `translateX(${gripX.toFixed(1)}px)`, ...columnPill }} aria-hidden="true">
             {stitch}
           </div>
         </div>
@@ -331,7 +352,7 @@ export function ChartView({
               <rect className="chart-paper" width="100%" height="100%" />
               <ChartCells chart={chart} markers={markers} overrides={overrides} showRunCounts={showRunCounts} lowDetail={lowDetail} />
               <GridLines geometry={geometry} />
-              <RowOverlay geometry={geometry} row={row} stitch={stitch} mode={mode} sample={sample} />
+              <RowOverlay geometry={geometry} row={row} stitch={stitch} offset={offset} colors={colors} mode={mode} sample={sample} />
             </svg>
           </div>
         </div>

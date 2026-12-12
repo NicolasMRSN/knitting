@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { makeManualCounter, makeRuleCounter, type Counter } from '../../domain/counters'
@@ -18,7 +18,7 @@ function setup(counter: Counter = manual) {
 describe('<CounterSheet />', () => {
   it('montre le nom et la nature du compteur', () => {
     setup(rule)
-    expect(screen.getByRole('dialog', { name: 'Diminuer' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Compteur : Diminuer' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Nom' })).toHaveValue('Diminuer')
     expect(screen.getByText('Rappel tous les 6 rangs, 5 fois')).toBeInTheDocument()
   })
@@ -54,6 +54,43 @@ describe('<CounterSheet />', () => {
     await user.click(screen.getByRole('button', { name: /Confirmer la suppression/ }))
     expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'REMOVE_COUNTER', id: 'm' })
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  describe('liens et rangs comptés', () => {
+    const linkedManual: Counter = { ...manual, link: '1' }
+    const linkedRule: Counter = { ...rule, link: '1' }
+    const other = makeManualCounter({ id: 'o', name: 'Augmentations', startRow: 1 })
+    const grids = [{ id: 'g2', name: 'Jambe' }]
+
+    function open(counter: Counter) {
+      const onEvent = vi.fn()
+      const user = userEvent.setup()
+      render(<CounterSheet counter={counter} others={[linkedRule, other]} grids={grids} onEvent={onEvent} onClose={vi.fn()} />)
+      return { onEvent, user }
+    }
+
+    it('coche les compteurs qui avancent en même temps, et lie ou délie aussitôt', async () => {
+      const { onEvent, user } = open(linkedManual)
+      const boxes = screen.getByRole('group', { name: 'Avance en même temps que' })
+      expect(within(boxes).getByRole('checkbox', { name: 'Diminuer' })).toBeChecked()
+      await user.click(within(boxes).getByRole('checkbox', { name: 'Augmentations' }))
+      expect(onEvent).toHaveBeenLastCalledWith({ type: 'LINK_COUNTERS', id: 'm', other: 'o', linked: true })
+      await user.click(within(boxes).getByRole('checkbox', { name: 'Diminuer' }))
+      expect(onEvent).toHaveBeenLastCalledWith({ type: 'LINK_COUNTERS', id: 'm', other: 'r', linked: false })
+    })
+
+    it('choisit la grille dont le compteur compte les rangs, ou tout le projet', async () => {
+      const { onEvent, user } = open(rule)
+      const select = screen.getByRole('combobox', { name: 'Compte les rangs de' })
+      expect(select).toHaveValue('')
+      await user.selectOptions(select, 'Jambe')
+      expect(onEvent).toHaveBeenLastCalledWith({ type: 'SET_COUNTER_GRID', id: 'r', gridId: 'g2' })
+    })
+
+    it('un compteur manuel ne compte pas de rangs : pas de choix de grille', () => {
+      open(manual)
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    })
   })
 
   it('Fermer ne supprime rien, même après un premier tap sur Supprimer', async () => {

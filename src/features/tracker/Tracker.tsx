@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MagicMarker, Overrides } from '../../domain/charts'
+import { advancedOn, type Counter } from '../../domain/counters'
 import { clampPage, type DocumentRepository, type NotesSize } from '../../domain/documents'
-import { createPageGrid, MARK_COLORS, nextGridName, type PageGrid } from '../../domain/pagegrid'
+import { createPageGrid, gridRow, MARK_COLORS, nextGridName, type PageGrid } from '../../domain/pagegrid'
 import {
   activeGrid,
   addPageGrid,
@@ -9,15 +10,20 @@ import {
   paintGridMarks,
   editWrittenProject,
   followPageGrid,
+  linkPageGrids,
   locateSection,
+  markerColorsOf,
+  markerStyleOf,
+  removeDocumentGrids,
   removePageGrid,
+  setMarkerStyle,
+  setPageGridDone,
   setReading,
   showsChart,
   toggleGridMark,
   updatePageGrid,
   updateProject,
   type ProjectRepository,
-  type RowMarkerMode,
 } from '../../domain/projects'
 import { BackupControls } from '../backup/BackupControls'
 import { ChartView } from '../chart/ChartView'
@@ -28,8 +34,10 @@ import { dueReminders, reminderKey } from '../counters/describeCounter'
 import { NewCounterSheet } from '../counters/NewCounterSheet'
 import { ReminderBanner } from '../counters/ReminderBanner'
 import { GridPaintPanel } from '../magic/GridPaintPanel'
+import { MarkerSheet } from '../markers/MarkerSheet'
 import { MagicPanel } from '../magic/MagicPanel'
 import { useMagicEditor } from '../magic/useMagicEditor'
+import { DocumentsSheet } from '../pdf-viewer/DocumentsSheet'
 import { GridChips } from '../pdf-viewer/GridChips'
 import { GridZone } from '../pdf-viewer/GridZone'
 import { NotesPane } from '../pdf-viewer/NotesPane'
@@ -44,15 +52,17 @@ import { usePatternPdf } from '../pdf-viewer/usePatternPdf'
 import { EditProjectSheet } from '../projects/EditProjectSheet'
 import { useProject } from './useProject'
 
-const NEXT_MODE: Record<RowMarkerMode, RowMarkerMode> = { band: 'inverted', inverted: 'off', off: 'band' }
-const MODE_LABEL: Record<RowMarkerMode, string> = { band: 'Bande', inverted: 'Inversé', off: 'Aucun' }
-const MODE_ICON: Record<RowMarkerMode, string> = { band: '◐', inverted: '◑', off: '○' }
-
 const NO_MARKERS: readonly MagicMarker[] = []
 const NO_GRIDS: readonly PageGrid[] = []
 const NO_OVERRIDES: Overrides = {}
 
-type SheetState = { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'project' } | null
+type SheetState =
+  | { readonly kind: 'new' }
+  | { readonly kind: 'edit'; readonly id: string }
+  | { readonly kind: 'project' }
+  | { readonly kind: 'markers' }
+  | { readonly kind: 'documents' }
+  | null
 
 interface TrackerProps {
   readonly repository: ProjectRepository
@@ -181,7 +191,10 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   // Patron écrit : où l'on en est dans sa section (le rang suivi reste un seul, sur tout le patron).
   const position = hasChart ? undefined : locateSection(project.sections ?? [], tracker.row)
   const where = position ? `rang ${position.rowInSection} sur ${position.section.rows}` : ''
-  const setStitch = (stitch: number) => dispatch({ type: 'SET_COLUMN', stitch })
+  // Sans `offset` (boutons ▶ ◀, clavier), le trait garde sa place dans la case.
+  const setStitch = (stitch: number, offset?: number) => dispatch({ type: 'SET_COLUMN', stitch, ...(offset === undefined ? {} : { offset }) })
+  const markerStyle = markerStyleOf(project)
+  const markerColors = markerColorsOf(markerStyle, tracker.row)
   // Où regarder pour suivre une grille : son PDF, sa page, pas une capture.
   const showGrid = (grid: PageGrid) => {
     pdf.select(grid.documentId)
@@ -194,9 +207,19 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
     setActiveClipId(null)
     gridSetup.start()
   }
-  const reminders = dueReminders(tracker.counters, tracker.row, dismissed)
+  // Un compteur attaché à une grille ne demande rien sur un rang tricoté ailleurs.
+  const advanced = (counter: Counter) => advancedOn(counter, tracker)
+  const reminders = dueReminders(tracker.counters, tracker.row, dismissed, advanced)
   const editing = sheet?.kind === 'edit' ? tracker.counters.find((counter) => counter.id === sheet.id) : undefined
   const closeSheet = () => setSheet(null)
+  // Le stockage d'abord : les grilles d'un PDF ne partent que s'il est bien retiré.
+  const removeDocument = async (id: string) => {
+    // La capture regardée appartient au PDF affiché : on ne la ferme que si c'est lui qui part.
+    const shown = id === pdf.selected?.id
+    if (!(await pdf.removeFile(id))) return
+    if (shown) setActiveClipId(null)
+    change((current, at) => removeDocumentGrids(current, id, at))
+  }
   const goToPage = (page: number) => {
     if (pdf.selected) setPages({ ...pages, [pdf.selected.id]: page })
     setActiveClipId(null)
@@ -227,17 +250,10 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             🪄
           </button>
         )}
-        {hasChart && (
-          <>
-            <button
-              type="button"
-              className="mode-button"
-              aria-label={`Marqueur de rang : ${MODE_LABEL[rowMode].toLowerCase()}. Changer de mode`}
-              onClick={() => patch({ rowMode: NEXT_MODE[rowMode] })}
-            >
-              {MODE_ICON[rowMode]} {MODE_LABEL[rowMode]}
-            </button>
-          </>
+        {(hasChart || followed) && (
+          <button type="button" className="mode-button" aria-label="Marqueurs" onClick={() => setSheet({ kind: 'markers' })}>
+            <span aria-hidden="true">🎨 </span>Marqueurs
+          </button>
         )}
         <button type="button" className="mode-button" aria-label="Modifier le projet" onClick={() => setSheet({ kind: 'project' })}>
           ✎
@@ -258,7 +274,22 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           {saveError}
         </p>
       )}
-      {!anyMagicOpen && pdf.handle && <PageStrip handle={pdf.handle} page={pdfPage} onPage={goToPage} />}
+      {/* Sur la grille de démonstration sans PDF, les notes proposent déjà d'en ajouter un : pas de rangée de plus. */}
+      {!anyMagicOpen && (!hasChart || pdf.documents.length > 0) && (
+        <div className="doc-row">
+          <button
+            type="button"
+            className="docs-button"
+            // Retirer la grille dont on règle le cadre la ferait disparaître sous le réglage.
+            disabled={settingUp}
+            aria-label={`${pdf.selected?.name ?? '＋ PDF'} : documents et grilles`}
+            onClick={() => setSheet({ kind: 'documents' })}
+          >
+            📘 {pdf.selected ? `${pdf.selected.name} ▾` : '＋ PDF'}
+          </button>
+          {pdf.handle && <PageStrip handle={pdf.handle} page={pdfPage} onPage={goToPage} />}
+        </div>
+      )}
       {hasChart && (
         <ChartView
           chart={DEMO_CHART}
@@ -268,7 +299,9 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           row={tracker.row}
           stitch={tracker.stitch}
           mode={rowMode}
-          onSelectColumn={(stitch) => dispatch({ type: 'SET_COLUMN', stitch })}
+          offset={tracker.stitchOffset}
+          colors={markerColors}
+          onSelectColumn={setStitch}
           onTapCell={magicOpen ? magic.tapCell : undefined}
           sample={magicOpen && magic.session.sample ? { row: magic.session.sample.row, stitch: magic.session.sample.col } : null}
         />
@@ -291,6 +324,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             gridSetup.edit(grid)
           }}
           onRemove={(id) => change((current, at) => removePageGrid(current, id, at))}
+          onLink={(id, otherId, linked) => change((current, at) => linkPageGrids(current, id, otherId, linked, at))}
+          onDone={(id, done) => change((current, at) => setPageGridDone(current, id, done, at))}
         />
       )}
       {zoneStatus === 'error' && shownGrid && (
@@ -302,8 +337,10 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
         <GridZone
           handle={zoneHandle}
           grid={shownGrid}
-          row={tracker.row}
           stitch={tracker.stitch}
+          offset={tracker.stitchOffset}
+          rowMode={rowMode}
+          colors={markerColors}
           showRuns={project.showRunCounts}
           onStitch={setStitch}
           ink={zoneInk}
@@ -401,6 +438,11 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             disabled={tracker.totalRows !== undefined && tracker.row >= tracker.totalRows}
           >
             Rang suivant ＋
+            {!hasChart && followed && (
+              <small>
+                {followed.name} : rang {gridRow(followed)} / {followed.rows} · {followed.done} tricoté{followed.done > 1 ? 's' : ''}
+              </small>
+            )}
           </button>
         </div>
       )}
@@ -414,6 +456,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           </div>
           <CounterTiles
             counters={tracker.counters}
+            grids={grids}
+            advanced={advanced}
             row={tracker.row}
             dismissed={dismissed}
             onEvent={dispatch}
@@ -424,10 +468,13 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
       {sheet?.kind === 'new' && (
         <NewCounterSheet
           currentRow={tracker.row}
+          others={tracker.counters}
+          grids={grids}
           onCreate={(counter) => {
             dispatch({ type: 'ADD_COUNTER', counter })
             closeSheet()
           }}
+          onLink={(id, other) => dispatch({ type: 'LINK_COUNTERS', id, other, linked: true })}
           onClose={closeSheet}
         />
       )}
@@ -440,7 +487,42 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           onClose={closeSheet}
         />
       )}
-      {editing && <CounterSheet key={editing.id} counter={editing} onEvent={dispatch} onClose={closeSheet} />}
+      {editing && (
+        <CounterSheet
+          key={editing.id}
+          counter={editing}
+          others={tracker.counters.filter((counter) => counter.id !== editing.id)}
+          grids={grids}
+          onEvent={dispatch}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet?.kind === 'documents' && (
+        <DocumentsSheet
+          documents={pdf.documents}
+          selectedId={pdf.selected?.id}
+          grids={grids}
+          error={pdf.error}
+          onShow={(id) => {
+            pdf.select(id)
+            setActiveClipId(null)
+          }}
+          onAdd={(file) => void pdf.addFile(file)}
+          onRemoveDocument={(id) => void removeDocument(id)}
+          onRemoveGrid={(id) => change((current, at) => removePageGrid(current, id, at))}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet?.kind === 'markers' && (
+        <MarkerSheet
+          style={markerStyle}
+          mode={rowMode}
+          row={tracker.row}
+          onStyle={(changes) => change((current, at) => setMarkerStyle(current, changes, at))}
+          onMode={(mode) => patch({ rowMode: mode })}
+          onClose={closeSheet}
+        />
+      )}
       {!anyMagicOpen && (
         <BackupControls
           repository={repository}

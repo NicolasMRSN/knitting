@@ -6,7 +6,8 @@ import type { PdfDocumentHandle, PdfEngine } from './pdfEngine'
 export type PdfStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 const CANNOT_OPEN = "Impossible d'ouvrir ce PDF."
-const LIST_FAILED = 'Impossible de lire les PDF de ce projet : le stockage est peut-être indisponible.'
+const REMOVE_FAILED = 'Impossible de retirer ce PDF.'
+const LIST_FAILED ='Impossible de lire les PDF de ce projet : le stockage est peut-être indisponible.'
 
 interface UsePatternPdfOptions {
   readonly projectId: string | undefined
@@ -27,6 +28,8 @@ export interface PatternPdf {
   readonly error: string | null
   readonly select: (id: string) => void
   readonly addFile: (file: File) => Promise<void>
+  /** Retire le PDF du stockage (avec ses notes et ses gribouillis) ; `false` si le stockage a refusé. */
+  readonly removeFile: (id: string) => Promise<boolean>
 }
 
 /** Les PDF d'un projet : liste, PDF ouvert (libéré dès qu'on le quitte) et ajout depuis un fichier. */
@@ -95,10 +98,25 @@ export function usePatternPdf({ projectId, repository, engine, revision = 0, pre
     [projectId, repository, engine],
   )
 
+  const removeFile = useCallback(
+    async (id: string) => {
+      setAddError(null)
+      try {
+        await repository.remove(id)
+      } catch {
+        setAddError(REMOVE_FAILED)
+        return false
+      }
+      setDocuments((previous) => previous.filter((document) => document.id !== id))
+      return true
+    },
+    [repository],
+  )
+
   const status: PdfStatus =
     selected === undefined ? 'idle' : loaded?.id !== selected.id ? 'loading' : loaded.handle ? 'ready' : 'error'
   const handle = status === 'ready' ? (loaded?.handle ?? null) : null
   const error = addError ?? listError ?? (status === 'error' ? CANNOT_OPEN : null)
 
-  return { documents, selected, handle, status, error, select: setSelectedId, addFile }
+  return { documents, selected, handle, status, error, select: setSelectedId, addFile, removeFile }
 }

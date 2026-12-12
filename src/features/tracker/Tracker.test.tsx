@@ -41,12 +41,17 @@ describe('<Tracker />', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '3')
   })
 
-  it('fait tourner le mode du marqueur de rang : bande, inversé, aucun', async () => {
-    const { user } = await setup()
-    await user.click(screen.getByRole('button', { name: /Marqueur de rang : bande/ }))
-    await user.click(screen.getByRole('button', { name: /Marqueur de rang : inversé/ }))
-    await user.click(screen.getByRole('button', { name: /Marqueur de rang : aucun/ }))
-    expect(screen.getByRole('button', { name: /Marqueur de rang : bande/ })).toBeInTheDocument()
+  it('règle les marqueurs depuis « Marqueurs » : mode du rang et couleurs, enregistrés aussitôt', async () => {
+    const { user, repository } = await setup()
+    await user.click(screen.getByRole('button', { name: 'Marqueurs' }))
+    const colors = screen.getByRole('group', { name: 'Couleur de la colonne' })
+    await user.click(within(colors).getByRole('button', { name: 'bleu' }))
+    await user.click(screen.getByRole('button', { name: 'Inversé' }))
+    await user.click(screen.getByRole('checkbox', { name: /pair \/ impair/ }))
+    await waitFor(async () =>
+      expect((await repository.list())[0]).toMatchObject({ rowMode: 'inverted', markerStyle: { columnColor: '#3a78c2', parity: true } }),
+    )
+    expect(screen.getByRole('group', { name: 'Voile des rangs impairs (en ce moment)' })).toBeInTheDocument()
   })
 
   it('avance au rang suivant et revient', async () => {
@@ -75,12 +80,6 @@ describe('<Tracker />', () => {
     document.body.innerHTML = ''
     renderTracker(repository)
     expect(await screen.findByRole('heading', { name: /Rang 3/ })).toBeInTheDocument()
-  })
-
-  it('enregistre aussi le mode du marqueur de rang', async () => {
-    const { user, repository } = await setup()
-    await user.click(screen.getByRole('button', { name: /Marqueur de rang : bande/ }))
-    await waitFor(async () => expect((await repository.list())[0]?.rowMode).toBe('inverted'))
   })
 
   it("prévient quand le dernier changement n'a pas pu être enregistré", async () => {
@@ -143,6 +142,25 @@ describe('<Tracker />', () => {
       expect(screen.queryByRole('region', { name: 'Notes et page du PDF' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Fermer les marqueurs magiques' }))
       expect(await screen.findByRole('group', { name: 'Pages du PDF' })).toBeInTheDocument()
+    })
+
+    it('retirer un autre PDF laisse la capture regardée à l’écran', async () => {
+      renderTracker(new MemoryProjectRepository(), new MemoryDocumentRepository())
+      await screen.findByRole('heading', { name: /Rang/ })
+      const user = userEvent.setup()
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('ancien.pdf', 1))
+      await screen.findByRole('img', { name: 'Page 1 sur 1 de ancien' })
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), pdf('chale.pdf', 3))
+      await screen.findByRole('img', { name: 'Page 1 sur 3 de chale' })
+      await user.click(screen.getByRole('button', { name: 'Options des notes' }))
+      await user.click(screen.getByRole('menuitem', { name: /Nouvelle note/ }))
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      const note = await screen.findByRole('img', { name: /^Note :/ })
+      await user.click(screen.getByRole('button', { name: 'chale : documents et grilles' }))
+      await user.click(screen.getByRole('button', { name: 'Retirer ancien' }))
+      await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer ancien' }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Retirer ancien' })).not.toBeInTheDocument())
+      expect(note).toBeInTheDocument()
     })
 
     it('capture la zone affichée, la montre à la place de la page et la retrouve à la réouverture', async () => {
@@ -317,6 +335,25 @@ describe('<Tracker />', () => {
       expect(screen.queryByText('1 sur 10 — rang 3')).not.toBeInTheDocument()
     })
 
+    it('lie deux compteurs : quand l’un monte, l’autre aussi, et un rang ne compte qu’une fois', async () => {
+      const { user, repository } = await setup()
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Droite')
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Gauche')
+      await user.click(screen.getByRole('checkbox', { name: 'Droite' }))
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+      await user.click(screen.getByRole('button', { name: 'Ajouter 1 à Droite' }))
+      await waitFor(async () => expect((await repository.list())[0]?.tracker.counters).toMatchObject([{ value: 1 }, { value: 1 }]))
+      expect(screen.getByRole('button', { name: /^Gauche, lié : 1\./ })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Gauche, lié/ }))
+      await user.click(screen.getByRole('checkbox', { name: 'Droite' }))
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      expect(screen.getByRole('button', { name: /^Gauche : 1\./ })).toBeInTheDocument()
+    })
+
     it('renomme et supprime un compteur depuis sa fiche', async () => {
       const { user, repository } = await setup()
       await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
@@ -361,7 +398,7 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
     await openWritten()
     expect(screen.queryByRole('slider', { name: 'Colonne en cours' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Marqueurs magiques' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Marqueur de rang/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Marqueurs' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /Rang 1/ })).toHaveTextContent('/ 120')
   })
 
@@ -445,7 +482,7 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       expect(await screen.findByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 1 / 10')
       await waitFor(async () => {
         const saved = await repository.get('ecrit')
-        expect(saved?.pageGrids).toMatchObject([{ name: 'Grille 1', page: 1, columns: 10, rows: 8, startRow: 1 }])
+        expect(saved?.pageGrids).toMatchObject([{ name: 'Grille 1', page: 1, columns: 10, rows: 8, done: 0 }])
         expect(saved?.activeGridId).toBe(saved?.pageGrids?.[0]?.id)
         expect(saved?.tracker.totalStitches).toBe(10)
       })
@@ -484,9 +521,97 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
         expect(saved?.pageGrids).toHaveLength(2)
         expect(saved?.pageGrids?.map((grid) => grid.name)).toEqual(['Grille 1', 'Grille 2'])
         expect(saved?.activeGridId).toBe(saved?.pageGrids?.[1]?.id)
-        // La grille suivie repart du rang en cours : son rang 1 est le rang 7 du projet.
-        expect(saved?.pageGrids?.[1]?.startRow).toBe(7)
+        // Chaque grille garde sa propre place : la nouvelle commence à son rang 1, quel que soit le rang du projet.
+        expect(saved?.pageGrids?.[1]?.done).toBe(0)
       })
+    })
+
+    it('change de grille sans toucher à la place de chacune, et « Rang suivant » n’avance que la grille suivie', async () => {
+      const { user, repository } = await openWithPdf(7)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await addGrid(user, 'Ajouter une grille')
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      await user.click(screen.getByRole('button', { name: 'Grille 2' }))
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      await user.click(screen.getByRole('button', { name: 'Grille 1' }))
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved?.pageGrids?.map((grid) => grid.done)).toEqual([1, 2])
+        expect(saved?.tracker.row).toBe(10)
+      })
+    })
+
+    it('dit sur « Rang suivant » où l’on en est dans la grille suivie', async () => {
+      const { user } = await openWithPdf(7)
+      expect(screen.getByRole('button', { name: /Rang suivant/ })).not.toHaveTextContent('tricoté')
+      await addGrid(user)
+      const next = screen.getByRole('button', { name: /Rang suivant/ })
+      await waitFor(() => expect(next).toHaveTextContent('Grille 1 : rang 1 / 8 · 0 tricoté'))
+      await user.click(next)
+      await user.click(next)
+      expect(next).toHaveTextContent('Grille 1 : rang 3 / 8 · 2 tricotés')
+    })
+
+    it('lie deux grilles depuis la fiche : un seul appui les avance, et ne compte qu’un rang', async () => {
+      const { user, repository } = await openWithPdf(7)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await addGrid(user, 'Ajouter une grille')
+      await user.click(screen.getByRole('button', { name: /^Grille 1/ }))
+      await user.click(screen.getByRole('checkbox', { name: 'Grille 2' }))
+      await user.click(screen.getByRole('button', { name: 'Rang de la grille : plus' }))
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      await waitFor(async () => {
+        const saved = await repository.get('ecrit')
+        expect(saved?.pageGrids?.map((grid) => grid.done)).toEqual([2, 1])
+        expect(saved?.tracker.row).toBe(8)
+      })
+    })
+
+    it('un compteur attaché à une grille ne bouge pas quand on tricote sur une autre', async () => {
+      const { user } = await openWithPdf(7)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await addGrid(user, 'Ajouter une grille')
+      await user.click(screen.getByRole('button', { name: '＋ Compteur' }))
+      await user.type(screen.getByRole('textbox', { name: 'Nom' }), 'Motif')
+      await user.click(screen.getByRole('radio', { name: /Avec chaque rang/ }))
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Compte les rangs de' }), 'Grille 1')
+      await user.click(screen.getByRole('button', { name: 'Ajouter' }))
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      expect(screen.getByRole('button', { name: /^Motif : 1, .*Grille 1/ })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Grille 2' }))
+      await user.click(screen.getByRole('button', { name: /Rang suivant/ }))
+      expect(screen.getByRole('button', { name: /^Motif : 1, .*Grille 1/ })).toBeInTheDocument()
+    })
+
+    it('retire un PDF depuis le haut de l’écran, avec ses grilles', async () => {
+      const documents = new MemoryDocumentRepository()
+      const { user, repository } = await openWithPdf(1, documents)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await user.click(screen.getByRole('button', { name: 'pull : documents et grilles' }))
+      await user.click(screen.getByRole('button', { name: 'Retirer pull' }))
+      await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer pull' }))
+      await waitFor(async () => expect((await repository.get('ecrit'))?.pageGrids).toBeUndefined())
+      expect(await documents.listByProject('ecrit')).toEqual([])
+      expect(screen.queryByRole('region', { name: 'Grille suivie : Grille 1' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      expect(screen.getByRole('button', { name: '＋ PDF : documents et grilles' })).toBeInTheDocument()
+    })
+
+    it('voile le reste de la grille quand on passe le marqueur de rang en « Inversé »', async () => {
+      const { user } = await openWithPdf()
+      await addGrid(user)
+      const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await user.click(screen.getByRole('button', { name: 'Marqueurs' }))
+      await user.click(screen.getByRole('button', { name: 'Inversé' }))
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      await waitFor(() => expect(zone.querySelector('.grid-veil')).toBeInTheDocument())
+      expect(zone.querySelector('.grid-band')).not.toBeInTheDocument()
     })
 
     it('importer un autre PDF ne retire pas la grille suivie : sa fenêtre reste, les notes montrent le nouveau PDF', async () => {
@@ -509,6 +634,15 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
       await waitFor(async () => expect((await repository.get('ecrit'))?.pageGrids?.[0]?.name).toBe('Talon'))
       expect(screen.getByRole('region', { name: 'Grille suivie : Talon' })).toBeInTheDocument()
+    })
+
+    it('pendant le réglage d’un cadre, les documents et grilles ne se retirent pas sous ses pieds', async () => {
+      const { user } = await openWithPdf()
+      await addGrid(user)
+      await user.click(await screen.findByRole('button', { name: 'Grille 1 · suivie' }))
+      await user.click(screen.getByRole('button', { name: 'Régler le cadre' }))
+      await screen.findByRole('button', { name: 'Utiliser cette grille' })
+      expect(screen.getByRole('button', { name: 'pull : documents et grilles' })).toBeDisabled()
     })
 
     it('règle le cadre d’une grille depuis sa fiche', async () => {

@@ -8,14 +8,19 @@ import {
   createWrittenProject,
   editWrittenProject,
   followPageGrid,
+  linkPageGrids,
   mergeProjects,
   migrateProject,
+  removeDocumentGrids,
   removePageGrid,
+  setPageGridDone,
   setReading,
+  shownGridIds,
   showsChart,
   paintGridMarks,
   toggleGridMark,
   touchProject,
+  trackProject,
   updatePageGrid,
   updateProject,
   type Project,
@@ -286,20 +291,111 @@ describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
   })
 
   describe('followPageGrid', () => {
-    it('suit une autre grille : son rang 1 est le rang courant, ses colonnes deviennent celles du suivi', () => {
-      const base = two()
+    it('suit une autre grille : elle garde sa place, ses colonnes deviennent celles du suivi', () => {
+      const base = setPageGridDone(two(), 'b', 3, 3500)
       const at = { ...base, tracker: { ...base.tracker, row: 17, stitch: 9 } }
       const followed = followPageGrid(at, 'b', 4000)
       expect(followed.activeGridId).toBe('b')
-      expect(followed.pageGrids?.find((grid) => grid.id === 'b')?.startRow).toBe(17)
+      expect(followed.pageGrids?.map((grid) => grid.done)).toEqual([0, 3])
       expect(followed.tracker).toMatchObject({ row: 17, totalStitches: 6, stitch: 6 })
-      expect(followed.pageGrids?.find((grid) => grid.id === 'a')?.startRow).toBe(1)
     })
 
     it('rend le même projet quand la grille est déjà suivie, et refuse une grille inconnue', () => {
       const project = two()
       expect(followPageGrid(project, 'a', 4000)).toBe(project)
       expect(() => followPageGrid(project, 'zzz', 4000)).toThrow(RangeError)
+    })
+  })
+
+  describe('trackProject : un rang avance la grille suivie et celles qui se tricotent en même temps', () => {
+    const next = { type: 'NEXT_ROW' } as const
+    const prev = { type: 'PREV_ROW' } as const
+    const done = (project: Project) => project.pageGrids?.map((grid) => grid.done)
+    const rows = (project: Project, count: number) =>
+      Array.from({ length: count }).reduce<Project>((current) => trackProject(current, next, 6000), project)
+
+    it('grilles liées : un appui fait avancer chacune et ne compte qu’un rang (retour QA)', () => {
+      const linked = linkPageGrids(two(), 'a', 'b', true, 4000)
+      const after = rows(linked, 10)
+      expect(after.tracker.row).toBe(11)
+      expect(done(after)).toEqual([10, 10])
+    })
+
+    it('grilles l’une après l’autre : seule la grille suivie avance, l’autre reprend où elle en était', () => {
+      const onA = rows(two(), 3)
+      const onB = rows(followPageGrid(onA, 'b', 6100), 2)
+      const back = followPageGrid(onB, 'a', 6200)
+      expect(done(back)).toEqual([3, 2])
+      expect(back.tracker.row).toBe(6)
+    })
+
+    it('rang précédent défait le dernier rang sur les grilles où il avait été tricoté', () => {
+      const project = rows(two(), 1)
+      const elsewhere = followPageGrid(project, 'b', 6100)
+      const undone = trackProject(elsewhere, prev, 6200)
+      expect(done(undone)).toEqual([0, 0])
+      expect(undone.tracker.row).toBe(1)
+    })
+
+    it('ne descend jamais sous 0 rang tricoté, et ne change rien au premier rang', () => {
+      const project = two()
+      expect(trackProject(project, prev, 9000)).toBe(project)
+      const older = { ...project, tracker: { ...project.tracker, row: 4 } }
+      expect(done(trackProject(older, prev, 9000))).toEqual([0, 0])
+    })
+
+    it('une grille ajoutée en cours de route ne gagne pas de rang avec « − » puis « + »', () => {
+      const late = addPageGrid(rows(written(), 9), gridOf('a'), 7000)
+      const again = trackProject(trackProject(late, prev, 7100), next, 7200)
+      expect(done(again)).toEqual([0])
+      expect(again.tracker.row).toBe(late.tracker.row)
+    })
+
+    it('une grille remise à 0 à la main ne regagne pas le rang qu’on défait puis refait', () => {
+      const corrected = setPageGridDone(rows(two(), 2), 'a', 0, 7000)
+      expect(done(trackProject(trackProject(corrected, prev, 7100), next, 7200))).toEqual([0, 0])
+    })
+
+    it('passe les autres événements au moteur, et date le changement', () => {
+      const moved = trackProject(two(), { type: 'SET_COLUMN', stitch: 4, offset: 0.1 }, 9000)
+      expect(moved.tracker).toMatchObject({ stitch: 4, stitchOffset: 0.1 })
+      expect(moved.updatedAt).toBe(9000)
+    })
+
+    it('un projet sans grille compte ses rangs comme avant', () => {
+      const project = trackProject(written(), next, 9000)
+      expect(project.tracker.row).toBe(2)
+      expect(project.tracker).not.toHaveProperty('trail')
+    })
+  })
+
+  describe('linkPageGrids et setPageGridDone', () => {
+    it('lie puis délie deux grilles', () => {
+      const linked = linkPageGrids(two(), 'a', 'b', true, 4000)
+      expect(shownGridIds(linked)).toEqual(['a', 'b'])
+      expect(linked.updatedAt).toBe(4000)
+      const apart = linkPageGrids(linked, 'a', 'b', false, 5000)
+      expect(shownGridIds(apart)).toEqual(['a'])
+      expect(linkPageGrids(apart, 'a', 'b', false, 6000)).toBe(apart)
+    })
+
+    it('corrige la place d’une grille sans toucher au rang du projet', () => {
+      const corrected = setPageGridDone(two(), 'b', 7, 5000)
+      expect(corrected.pageGrids?.map((grid) => grid.done)).toEqual([0, 7])
+      expect(corrected.tracker.row).toBe(1)
+      expect(setPageGridDone(corrected, 'b', 7, 6000)).toBe(corrected)
+      expect(setPageGridDone(corrected, 'b', -2, 6000).pageGrids?.[1]?.done).toBe(0)
+      expect(() => setPageGridDone(corrected, 'zzz', 1, 6000)).toThrow(RangeError)
+    })
+
+    it('retirer une grille rend ses compteurs à tout le projet et défait un groupe d’une seule', () => {
+      const linked = linkPageGrids(two(), 'a', 'b', true, 4000)
+      const counting = trackProject(linked, { type: 'ADD_COUNTER', counter: { id: 'c', name: 'x', kind: 'follow', startRow: 1, gridId: 'b' } }, 4500)
+      const removed = removePageGrid(counting, 'b', 5000)
+      expect(removed.pageGrids?.[0]).not.toHaveProperty('link')
+      expect(removed.tracker.counters[0]).not.toHaveProperty('gridId')
+      const last = removePageGrid(removed, 'a', 6000)
+      expect(last.tracker.counters).toHaveLength(1)
     })
   })
 
@@ -385,8 +481,30 @@ describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
       expect(removed.tracker).toMatchObject({ totalStitches: 1, stitch: 1 })
     })
 
+    it('retirer la grille suivie passe à celle qui se tricotait avec elle, pas à la première venue', () => {
+      const three = addPageGrid(two(), gridOf('c'), 4000)
+      const linked = linkPageGrids(followPageGrid(three, 'b', 4100), 'b', 'c', true, 4200)
+      expect(removePageGrid(linked, 'b', 5000).activeGridId).toBe('c')
+    })
+
     it('refuse une grille inconnue', () => {
       expect(() => removePageGrid(two(), 'zzz', 5000)).toThrow(RangeError)
+    })
+  })
+
+  describe('removeDocumentGrids', () => {
+    it('retire les grilles posées sur un PDF qu’on enlève, et elles seules', () => {
+      const project = addPageGrid(two(), { ...gridOf('c'), documentId: 'autre' }, 4000)
+      const removed = removeDocumentGrids(project, gridOf('a').documentId, 5000)
+      expect(removed.pageGrids?.map((grid) => grid.id)).toEqual(['c'])
+      expect(removed.activeGridId).toBe('c')
+    })
+
+    it('ne change rien quand aucune grille n’est sur ce PDF, même sur un projet à grille intégrée', () => {
+      const project = two()
+      expect(removeDocumentGrids(project, 'inconnu', 5000)).toBe(project)
+      const bare = written()
+      expect(removeDocumentGrids(bare, 'inconnu', 5000)).toBe(bare)
     })
   })
 
@@ -419,13 +537,50 @@ describe('grilles repérées sur le PDF (plusieurs par projet)', () => {
       const migrated = migrateProject(legacy)
       expect(migrated).not.toHaveProperty('pageGrid')
       expect(migrated.pageGrids).toHaveLength(1)
-      expect(migrated.pageGrids?.[0]).toMatchObject({ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, startRow: 1 })
+      expect(migrated.pageGrids?.[0]).toMatchObject({ name: 'Grille 1', documentId: 'd1', page: 4, columns: 10, rows: 8, done: 0 })
       expect(migrated.activeGridId).toBe(migrated.pageGrids?.[0]?.id)
     })
 
     it('rend le projet tel quel quand il est déjà à jour', () => {
       const project = two()
       expect(migrateProject(project)).toBe(project)
+      expect(migrateProject(written())).toEqual(written())
+    })
+
+    it('garde la place de l’ancienne grille unique : les rangs tricotés viennent du rang en cours', () => {
+      const late = { ...legacy, tracker: { ...legacy.tracker, row: 11 } }
+      expect(migrateProject(late).pageGrids?.[0]?.done).toBe(10)
+    })
+
+    it('remplace l’ancien rang de départ : la grille suivie garde son rang, les autres repartent de 0', () => {
+      const project = two()
+      const stored = {
+        ...project,
+        tracker: { ...project.tracker, row: 20 },
+        pageGrids: project.pageGrids?.map((grid) => {
+          const old: Record<string, unknown> = { ...grid, startRow: grid.id === 'a' ? 13 : 5 }
+          delete old.done
+          return old
+        }),
+      } as unknown as Project
+      const migrated = migrateProject(stored)
+      expect(migrated.pageGrids?.map((grid) => grid.done)).toEqual([7, 0])
+      expect(migrated.pageGrids?.[0]).not.toHaveProperty('startRow')
+    })
+
+    it('revenu avant le rang de départ de sa grille, un ancien projet garde le rang de grille qu’il montrait', () => {
+      const project = addPageGrid(written(), gridOf('a'), 2000)
+      const stored = {
+        ...project,
+        tracker: { ...project.tracker, row: 9 },
+        pageGrids: project.pageGrids?.map((grid) => {
+          const old: Record<string, unknown> = { ...grid, startRow: 10 }
+          delete old.done
+          return old
+        }),
+      } as unknown as Project
+      // 8 rangs de grille, un rang avant le départ : l’ancienne application montrait le rang 8.
+      expect(migrateProject(stored).pageGrids?.[0]?.done).toBe(7)
     })
   })
 })

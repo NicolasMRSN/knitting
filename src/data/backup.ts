@@ -18,8 +18,8 @@ import { fromBase64, toBase64 } from './base64'
  * entièrement avant de toucher à la base (jamais de confiance aveugle).
  */
 export const BACKUP_FORMAT = 'knitting-backup'
-/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone ; v3 : + gribouillis ; v4 : plusieurs grilles par projet (avec cases colorées) et rang sans total. Les anciens fichiers restent importables. */
-export const BACKUP_VERSION = 4
+/** v1 : projets seuls ; v2 : + PDF (en base64) et captures de zone ; v3 : + gribouillis ; v4 : plusieurs grilles par projet (avec cases colorées) et rang sans total ; v5 : place propre et liens des grilles, compteurs liés, curseur libre et couleurs des marqueurs. Les anciens fichiers restent importables. */
+export const BACKUP_VERSION = 5
 /**
  * Garde-fou : l'état seul pèse quelques dizaines de Ko, mais les PDF y sont en base64 (+33 %) et
  * se comptent en Mo. Au-delà, le fichier n'est certainement pas une sauvegarde (ou le téléphone
@@ -39,16 +39,35 @@ const dimension = z.int().min(1).max(MAX_DIMENSION)
 const MAX_PAGES = 10_000
 /** Un fichier retouché pourrait en porter des centaines de milliers : la page les filtre à chaque rendu. */
 const MAX_STROKES = 50_000
+/**
+ * Très au-delà de ce qu'un tricot demande, mais fini : les compteurs liés sont comparés deux à deux à chaque rang, et le journal
+ * est réécrit à chaque tap. Le moteur garde `MAX_TRAIL_ROWS` rangs et `MAX_TAPS` gestes, toujours en dessous.
+ */
+const MAX_COUNTERS = 500
+const MAX_GRIDS = 200
+const MAX_JOURNAL_ROWS = 20_000
+const MAX_TAPS_READ = 100
 /** Une couleur est affichée telle quelle en CSS : seule une valeur hexadécimale est acceptée (pas de `url(…)`, qui ferait une requête réseau). */
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{3,8}$/)
-// Un compteur créé avant le premier rang a startRow = 0 (makeManualCounter par défaut) : on l'accepte.
-const counterBase = { id: z.string().min(1), name: z.string(), startRow: z.int().min(0) }
+const id = z.string().min(1)
+// `startRow` peut valoir 0 (compteur créé avant le premier rang) ou moins (décalé par un compteur lié ou une autre grille).
+const counterBase = { id, name: z.string(), startRow: z.int(), link: id.exactOptional() }
+const gridBound = { gridId: id.exactOptional() }
 
 const counterSchema = z.discriminatedUnion('kind', [
   z.object({ ...counterBase, kind: z.literal('manual'), value: z.int().min(0) }),
-  z.object({ ...counterBase, kind: z.literal('follow'), every: positiveInt.exactOptional() }),
-  z.object({ ...counterBase, kind: z.literal('rule'), every: positiveInt, times: positiveInt }),
+  z.object({ ...counterBase, ...gridBound, kind: z.literal('follow'), every: positiveInt.exactOptional() }),
+  z.object({ ...counterBase, ...gridBound, kind: z.literal('rule'), every: positiveInt, times: positiveInt }),
 ])
+
+/** Ce que chaque rang a fait avancer (grilles et compteurs liés), pour pouvoir le défaire puis le refaire. */
+const ids = z.array(z.string()).max(MAX_COUNTERS)
+const rowShape = { grids: ids, pushed: ids, held: ids }
+const journal = <T extends z.ZodType>(row: T) =>
+  z.record(z.string(), row).refine((rows) => Object.keys(rows).length <= MAX_JOURNAL_ROWS, { message: 'le journal des rangs est trop long' })
+const trailSchema = journal(z.object(rowShape))
+const redoSchema = journal(z.object({ ...rowShape, shown: ids }))
+const tapsSchema = z.array(z.object({ step: z.union([z.literal(1), z.literal(-1)]), moved: ids })).max(MAX_TAPS_READ)
 
 const hasUniqueIds = (items: readonly { readonly id: string }[]): boolean =>
   new Set(items.map((item) => item.id)).size === items.length
@@ -60,7 +79,11 @@ const trackerSchema = z
     // Absent : patron écrit sans nombre de rangs, qu'on compte sans fin.
     totalRows: dimension.exactOptional(),
     totalStitches: dimension,
-    counters: z.array(counterSchema),
+    counters: z.array(counterSchema).max(MAX_COUNTERS),
+    stitchOffset: z.number().min(0).max(1).exactOptional(),
+    trail: trailSchema.exactOptional(),
+    redo: redoSchema.exactOptional(),
+    taps: tapsSchema.exactOptional(),
   })
   .refine((tracker) => hasUniqueIds(tracker.counters), { message: 'deux compteurs ont le même identifiant', path: ['counters'] })
   .refine((tracker) => (tracker.totalRows === undefined || tracker.row <= tracker.totalRows) && tracker.stitch <= tracker.totalStitches, {
@@ -92,7 +115,10 @@ const pageGridSchema = z
     ...gridShape,
     id: z.string().min(1),
     name: z.string(),
-    startRow: z.int(),
+    // Rangs tricotés sur la grille (v5) ; avant, la grille partait d'un rang du projet (`startRow`, converti à la lecture).
+    done: z.int().min(0).max(MAX_OPEN_ROW).exactOptional(),
+    startRow: z.int().min(1).exactOptional(),
+    link: z.string().min(1).exactOptional(),
     marks: z.record(z.string(), z.string()).exactOptional(),
     // Lignes déplacées : leur validité (nombre, ordre, dans le cadre) est celle du domaine.
     columnCuts: z.array(z.number()).exactOptional(),
@@ -110,6 +136,17 @@ const readingSchema = z.object({
   clipId: z.string().min(1).exactOptional(),
 })
 
+/** Les couleurs des marqueurs, sous la forme gardée par le domaine (affichées telles quelles en CSS). */
+const markerColor = z.string().regex(/^#[0-9a-f]{6}$/)
+const markerStyleSchema = z.object({
+  rowColor: markerColor,
+  columnColor: markerColor,
+  veilColor: markerColor,
+  parity: z.boolean(),
+  oddColor: markerColor,
+  evenColor: markerColor,
+})
+
 const projectSchema = z
   .object({
     id: z.string().min(1),
@@ -119,11 +156,12 @@ const projectSchema = z
     overrides: z.record(z.string(), z.string().nullable()),
     showRunCounts: z.boolean(),
     rowMode: z.enum(['band', 'inverted', 'off']),
+    markerStyle: markerStyleSchema.exactOptional(),
     // Absents des projets enregistrés avant les patrons écrits : le projet a alors une grille.
     hasChart: z.boolean().exactOptional(),
     sections: z.array(sectionSchema).exactOptional(),
     pageGrid: legacyPageGridSchema.exactOptional(),
-    pageGrids: z.array(pageGridSchema).exactOptional(),
+    pageGrids: z.array(pageGridSchema).max(MAX_GRIDS).exactOptional(),
     activeGridId: z.string().min(1).exactOptional(),
     reading: readingSchema.exactOptional(),
     createdAt: z.number(),

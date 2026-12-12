@@ -1,6 +1,9 @@
 import { memo } from 'react'
 import { colLeft, type ChartGeometry } from '../../domain/charts'
-import type { RowMarkerMode } from '../../domain/projects'
+import { tint, type MarkerColors, type RowMarkerMode } from '../../domain/projects'
+
+const BAND_ALPHA = 0.3
+const VEIL_ALPHA = 0.38
 
 interface GridLinesProps {
   readonly geometry: ChartGeometry
@@ -25,12 +28,15 @@ interface RowOverlayProps {
   readonly geometry: ChartGeometry
   readonly row: number
   readonly stitch: number
+  /** Place du trait de colonne dans la case (0 à 1). */
+  readonly offset: number
+  readonly colors: MarkerColors
   readonly sample?: { readonly row: number; readonly stitch: number } | null
   readonly mode: RowMarkerMode
 }
 
-/** Rang surligné (ou tout assombri sauf le rang), colonne en cours et case courante. */
-export function RowOverlay({ geometry, row, stitch, mode, sample = null }: RowOverlayProps) {
+/** Rang surligné (ou tout voilé sauf le rang), trait de colonne et case courante. */
+export function RowOverlay({ geometry, row, stitch, offset, colors, mode, sample = null }: RowOverlayProps) {
   const { cols, rows, cellWidth, cellHeight } = geometry
   const width = cols * cellWidth
   const height = rows * cellHeight
@@ -43,13 +49,13 @@ export function RowOverlay({ geometry, row, stitch, mode, sample = null }: RowOv
           className="row-dim"
           fillRule="evenodd"
           d={`M0 0H${width}V${height}H0ZM0 ${rowY}V${rowY + cellHeight}H${width}V${rowY}Z`}
+          style={{ fill: tint(colors.veil, VEIL_ALPHA) }}
         />
       )}
-      {mode !== 'off' && (
-        <rect className={`row-highlight ${mode}`} x={0} y={rowY} width={width} height={cellHeight} />
+      {mode === 'band' && (
+        <rect className="row-highlight" x={0} y={rowY} width={width} height={cellHeight} style={{ fill: tint(colors.row, BAND_ALPHA), stroke: colors.row }} />
       )}
-      <rect className="col-band" x={colX} y={0} width={cellWidth} height={height} />
-      <line className="col-line" x1={colX + cellWidth / 2} y1={0} x2={colX + cellWidth / 2} y2={height} />
+      <line className="col-line" x1={colX + cellWidth * offset} y1={0} x2={colX + cellWidth * offset} y2={height} style={{ stroke: colors.column }} />
       <rect className="here-cell" x={colX} y={rowY} width={cellWidth} height={cellHeight} />
       {sample && (
         <rect

@@ -247,14 +247,25 @@ function SelectedLine({ grid, axis, line }: { grid: GridProposal; axis: Axis; li
  * La grille repérée, par-dessus la page du PDF et dans son repère (fractions de la page : 0–1). Les
  * traits gardent la même épaisseur à l'écran quel que soit le zoom ; seules les poignées reçoivent le toucher.
  */
-/** Les cases colorées, une par une : leur couleur vient de la palette fermée du domaine. */
+/**
+ * Les cases colorées : un aplat opaque, qui remplace la couleur de la case (retour QA du 11 déc. : une couleur claire doit
+ * pouvoir couvrir une case sombre). Leur contour, en un seul tracé, redessine le quadrillage qu'elles cachent.
+ */
 function MarkCells({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
-  return Object.entries(marks).map(([key, color]) => {
+  const cells = Object.entries(marks).map(([key, color]) => {
     const [row = 0, column = 0] = key.split(',').map(Number)
     const { top, bottom } = rowBand(grid, row)
     const { left, right } = columnBand(grid, column)
-    return <rect key={key} className="grid-mark" data-cell={key} fill={color} fillOpacity="0.55" x={left} y={top} width={right - left} height={bottom - top} />
+    return { key, color, x: left, y: top, width: right - left, height: bottom - top }
   })
+  return (
+    <>
+      {cells.map(({ key, color, x, y, width, height }) => (
+        <rect key={key} className="grid-mark" data-cell={key} fill={color} x={x} y={y} width={width} height={height} />
+      ))}
+      <path className="grid-mark-lines" d={cells.map(({ x, y, width, height }) => `M${x} ${y}h${width}v${height}h${-width}Z`).join('')} />
+    </>
+  )
 }
 
 /** Les cases proposées, pas encore colorées : un surlignage vif à bord plein, qu'on ne confond pas avec une case colorée. */
@@ -327,10 +338,7 @@ function AxisNumbers({ grid }: { grid: GridProposal }) {
 export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, ...grid }: GridOverlayProps) {
   const { box } = grid
   const band = rowBand(grid, row)
-  const columnX = (() => {
-    const { left, right } = columnBand(grid, column)
-    return (left + right) / 2
-  })()
+  const tracked = columnBand(grid, column)
   return (
     <div className="grid-overlay" data-mode={mode}>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
@@ -352,9 +360,9 @@ export function GridOverlay({ mode, row = 1, column = 1, onCorner, lines, marks,
       </svg>
       {mode === 'track' && (
         <>
-          {/* Le rang et la colonne suivis sont des éléments de la page (pas des tracés du calque SVG) : aplats translucides sans mélange de couleurs : les cases colorées et les filets du PDF dessous restent visibles avant, pendant et après leur passage. */}
+          {/* Le rang et la colonne suivis : un voile léger et un trait posé sur le quadrillage, autour de la case et non dedans. Rien n'est caché, les gribouillis (au-dessus) gardent leur couleur. */}
           <div className="grid-band" style={{ left: pct(box.left), top: pct(band.top), width: pct(box.right - box.left), height: pct(band.bottom - band.top) }} />
-          <div className="grid-column" style={{ left: pct(columnX), top: pct(box.top), height: pct(box.bottom - box.top) }} />
+          <div className="grid-column" style={{ left: pct(tracked.left), top: pct(box.top), width: pct(tracked.right - tracked.left), height: pct(box.bottom - box.top) }} />
         </>
       )}
       {mode === 'track' && onColumn && <ColumnHandle grid={grid} column={column} onColumn={onColumn} />}

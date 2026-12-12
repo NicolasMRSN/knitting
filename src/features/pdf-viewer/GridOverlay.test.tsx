@@ -31,9 +31,10 @@ describe('<GridOverlay />', () => {
     expect(Number.parseFloat(band?.style.height ?? '')).toBeCloseTo(5)
     expect(Number.parseFloat(band?.style.left ?? '')).toBeCloseTo(10)
     expect(Number.parseFloat(band?.style.width ?? '')).toBeCloseTo(80)
-    // Colonne 1 : à droite du cadre (milieu de la dernière colonne), sur toute la hauteur du cadre.
+    // Colonne 1 : à droite du cadre, toute la largeur de la colonne, sur toute la hauteur du cadre.
     const column = container.querySelector<HTMLElement>('.grid-column')
-    expect(Number.parseFloat(column?.style.left ?? '')).toBeCloseTo(86)
+    expect(Number.parseFloat(column?.style.left ?? '')).toBeCloseTo(82)
+    expect(Number.parseFloat(column?.style.width ?? '')).toBeCloseTo(8)
     expect(Number.parseFloat(column?.style.top ?? '')).toBeCloseTo(20)
     expect(Number.parseFloat(column?.style.height ?? '')).toBeCloseTo(40)
     expect(container.querySelector('.grid-lines')).not.toBeInTheDocument()
@@ -67,21 +68,40 @@ describe('<GridOverlay />', () => {
   })
 
   describe('les marqueurs ne retirent rien aux cases colorées (retour QA du 11 déc.)', () => {
-    const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    const rule = (selector: string): string => new RegExp('(?:^|\\n)' + selector.replace('.', '\\.') + '\\s*\\{([^}]*)\\}').exec(css)?.[1] ?? ''
+    const marks = { '1,1': MARK_COLORS[0], '2,3': MARK_COLORS[1] }
 
-    it('colore chaque case par sa transparence de remplissage : aucun groupe translucide à recomposer', () => {
-      const marks = { '1,1': MARK_COLORS[0], '2,3': MARK_COLORS[1] }
+    it('couvre la case d’un aplat opaque : une couleur claire reste claire sur une case sombre', () => {
       const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} marks={marks} />)
-      for (const cell of container.querySelectorAll('.grid-mark')) expect(cell.getAttribute('fill-opacity')).toBe('0.55')
-      expect(rule('.grid-mark')).not.toMatch(/(?<!fill-)opacity/)
+      for (const cell of container.querySelectorAll('.grid-mark')) {
+        expect(cell.getAttribute('fill-opacity')).toBeNull()
+        expect(cell.getAttribute('opacity')).toBeNull()
+      }
+      expect(rule('.grid-mark')).not.toMatch(/opacity/)
     })
 
-    it('trace la bande du rang et le trait de colonne sans mélange de couleurs avec ce qui est dessous', () => {
-      expect(rule('.grid-band')).not.toMatch(/mix-blend-mode/)
-      expect(rule('.grid-column')).not.toMatch(/mix-blend-mode/)
-      // Un fond translucide (rgba), pas une opacité d'élément : les cases colorées dessous restent lisibles avant, pendant et après le passage.
-      expect(rule('.grid-band')).toMatch(/background:\s*rgba\(/)
-      expect(rule('.grid-band')).not.toMatch(/(?<!-)opacity/)
+    it('garde le quadrillage autour des cases colorées, en un seul tracé', () => {
+      const { container } = renderInPage(<GridOverlay {...grid} mode="paint" marks={marks} />)
+      const outlines = container.querySelectorAll('.grid-mark-lines')
+      expect(outlines).toHaveLength(1)
+      expect(outlines[0]?.getAttribute('d')?.match(/M/g)).toHaveLength(2)
+      expect(css).toMatch(/\.grid-mark-lines[^{]*\{[^}]*vector-effect: non-scaling-stroke/)
+    })
+
+    it('entoure le rang et la colonne suivis de traits posés sur le quadrillage, sans rien recouvrir dans les cases', () => {
+      for (const selector of ['.grid-band', '.grid-column']) {
+        expect(rule(selector)).toMatch(/outline:|box-shadow:/)
+        expect(rule(selector)).not.toMatch(/border|mix-blend-mode|(?<![-a-z])opacity/)
+      }
+      // Un voile très léger : la couleur d’une case colorée reste reconnaissable dessous.
+      const alpha = Number(/background:\s*rgba\([^)]*,\s*([\d.]+)\)/.exec(rule('.grid-band'))?.[1] ?? 1)
+      expect(alpha).toBeLessThanOrEqual(0.25)
+    })
+
+    it('dessine les gribouillis au-dessus des cases colorées et des marqueurs : leur couleur ne change pas', () => {
+      expect(rule('.notes-ink')).toMatch(/z-index: 1\b/)
+      expect(css).toMatch(/\.grid-handle, \.grid-column-handle, \.grid-run, \.grid-name \{ z-index: 2; \}/)
+      for (const selector of ['.grid-band', '.grid-column', '.grid-overlay']) expect(rule(selector)).not.toMatch(/z-index/)
     })
 
     it('ne donne l’épaisseur constante à l’écran qu’aux traits, pas aux centaines de cases', () => {

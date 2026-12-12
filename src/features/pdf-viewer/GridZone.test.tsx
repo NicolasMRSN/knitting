@@ -178,7 +178,9 @@ describe('<GridZone />', () => {
         const page = surface.querySelector<HTMLElement>('.notes-page') as HTMLElement
         const [tx = 0] = page.style.transform.split(',').map((part) => Number.parseFloat(part.replace('translate(', '')))
         const scale = Number.parseFloat(page.style.transform.split('scale(')[1] ?? '1')
-        const x1 = Number.parseFloat(surface.querySelector<HTMLElement>('.grid-column')?.style.left ?? '') / 100
+        // Le marqueur couvre toute sa colonne : on regarde son milieu.
+        const column = surface.querySelector<HTMLElement>('.grid-column')
+        const x1 = (Number.parseFloat(column?.style.left ?? '') + Number.parseFloat(column?.style.width ?? '') / 2) / 100
         return tx + x1 * Number.parseFloat(page.style.width) * scale
       }
       expect(columnScreenX()).toBeGreaterThan(0)

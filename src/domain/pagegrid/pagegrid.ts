@@ -45,7 +45,7 @@ export interface PageGrid extends GridProposal {
   readonly marks?: GridMarks
 }
 
-/** Palette fermée des cases colorées : une valeur affichée telle quelle en CSS ne peut venir que d'ici. */
+/** Les couleurs proposées d'emblée pour les cases ; on peut en choisir n'importe quelle autre (`parseMarkColor`). */
 export const MARK_COLORS = ['#d9663f', '#2f5d62', '#7846a0', '#f2b705', '#3a78c2'] as const
 export const MARK_COLOR_NAMES: Readonly<Record<string, string>> = {
   '#d9663f': 'Orange',
@@ -83,9 +83,22 @@ export function nextGridName(existing: readonly { readonly name: string }[]): st
 
 export const markKey = (row: number, column: number): string => `${row},${column}`
 
-const isMarkColor = (value: string): boolean => (MARK_COLORS as readonly string[]).includes(value)
+/** Une couleur gardée est un code « #rrggbb » en minuscules, rien d'autre : elle est affichée telle quelle en CSS et en SVG. */
+const isMarkColor = (value: string): boolean => /^#[0-9a-f]{6}$/.test(value)
 
-/** Une case « rang,colonne » de la grille et une couleur de la palette ; sinon la grille n'est pas lisible. */
+/** Un code saisi à la main (« #FF9EC4 », « ff9ec4 ») sous la forme gardée, ou `null` si ce n'en est pas un. */
+export function parseMarkColor(input: string): string | null {
+  const color = `#${input.trim().replace(/^#/, '').toLowerCase()}`
+  return isMarkColor(color) ? color : null
+}
+
+/** Les couleurs hors palette qui servent sur la grille, et celle en cours : on les repropose à côté des autres. */
+export function customMarkColors(marks: GridMarks | undefined, current: string): string[] {
+  const used = [...Object.values(marks ?? {}), current]
+  return [...new Set(used)].filter((color) => !(MARK_COLORS as readonly string[]).includes(color))
+}
+
+/** Une case « rang,colonne » de la grille et un code couleur ; sinon la grille n'est pas lisible. */
 function marksFit(marks: GridMarks, columns: number, rows: number): boolean {
   return Object.entries(marks).every(([key, color]) => {
     const match = /^(\d+),(\d+)$/.exec(key)

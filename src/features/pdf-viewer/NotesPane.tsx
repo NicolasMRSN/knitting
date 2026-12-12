@@ -400,7 +400,7 @@ function overlayFor(setup: GridSetup | null, grids: NotesGrids) {
           mode="manual"
           lines={setup.lines}
           lineAxis={setup.axis}
-          line={setup.line}
+          line={setup.correcting ? setup.line : 0}
           onLine={grids.setup.moveLine}
           onCorner={(corner: Corner, x: number, y: number) =>
             grids.setup.update({ ...setup.proposal, box: moveCorner(setup.proposal.box, corner, x, y) } satisfies GridProposal)

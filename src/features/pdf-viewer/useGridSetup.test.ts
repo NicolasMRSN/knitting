@@ -170,6 +170,15 @@ describe('useGridSetup : les lignes une à une', () => {
     expect(manual(hook)).toMatchObject({ axis: 'column', line: 1 })
   })
 
+  it('n’affiche la ligne à corriger qu’à la demande, et la recache', async () => {
+    const hook = await ready()
+    expect(manual(hook).correcting).toBeFalsy()
+    act(() => hook.result.current.setCorrecting(true))
+    expect(manual(hook)).toMatchObject({ correcting: true, axis: 'column', line: 1 })
+    act(() => hook.result.current.setCorrecting(false))
+    expect(manual(hook).correcting).toBe(false)
+  })
+
   it('choisit une ligne, du côté des colonnes ou des rangs, dans les bornes', async () => {
     const hook = await ready()
     act(() => hook.result.current.selectLine('column', 3))

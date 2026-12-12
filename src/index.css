@@ -82,8 +82,19 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .magic-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; font-weight: 600; color: var(--ink); }
 .magic-chip[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; }
 .magic-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25); }
-.magic-swatches { display: flex; gap: 8px; }
-.magic-swatch { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25); padding: 0; }
+.magic-swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 3px; }
+.magic-swatch { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25); padding: 0; }
+/* « ＋ » : une couleur au choix, au nuancier ou par son code. */
+.magic-swatch-more { position: relative; background: conic-gradient(#e33, #ec0, #3a3, #0bb, #36c, #a3c, #e33); }
+.magic-swatch-more::after { content: '＋'; position: absolute; inset: 9px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #fff; color: var(--ink); font-weight: 800; }
+.magic-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; padding-top: 8px; border-top: 1px solid var(--line); }
+.magic-custom label { display: grid; gap: 3px; font-size: .75rem; font-weight: 600; color: #5b5466; }
+.magic-custom input { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+.magic-custom input[type='color'] { padding: 4px; }
+/* 16 px : en dessous, iOS zoome sur le champ. */
+.magic-custom input[type='text'] { padding: 0 10px; font-family: ui-monospace, monospace; font-size: 16px; }
+.magic-custom button { grid-column: 1 / -1; min-height: 44px; border-radius: 12px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font: inherit; font-weight: 700; }
+.magic-code-error { grid-column: 1 / -1; margin: 0; font-size: .75rem; color: #7a2410; }
 .magic-swatch[aria-pressed='true'] { outline: 3px solid var(--ink); outline-offset: 2px; }
 .magic-row { display: flex; gap: 6px; align-items: center; }
 .magic-row input { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); font: inherit; color: var(--ink); background: var(--surface); }
@@ -219,7 +230,10 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-overlay[data-mode='manual'] .grid-frame { fill: rgba(217, 102, 63, .08); stroke: #d9663f; }
 /* La ligne qu'on règle : plus épaisse, d'une autre couleur que les filets, avec sa poignée bleue. */
 .grid-line-selected { stroke: #3a78c2; stroke-width: 4; }
-.grid-line-handle::after { background: #3a78c2; }
+/* Deux classes : la règle des poignées, plus bas, ne doit pas la repeindre en orange. */
+.grid-handle.grid-line-handle::after { background: #3a78c2; }
+/* La légende de la ligne bleue, affichée tant qu'on la corrige. */
+.grid-bar p.grid-legend { margin: 0; padding: 8px 10px; border-radius: 10px; border-left: 5px solid #3a78c2; background: #e8f0fa; font-size: .8rem; line-height: 1.35; text-align: left; }
 /* Rang surligné et colonne marquée : un voile très léger et un trait posé sur le quadrillage, hors de la case (outline), pour ne rien
    cacher de ce qu'elle contient, même quand elle ne fait que quelques pixels. Pas de mix-blend-mode : il fait disparaître des cases sur iOS. */
 .grid-band { position: absolute; background: rgba(242, 183, 5, .22); outline: calc(1.5px / var(--page-scale, 1)) solid #8a5a00; pointer-events: none; }

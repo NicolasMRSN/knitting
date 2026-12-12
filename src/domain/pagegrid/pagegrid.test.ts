@@ -7,6 +7,8 @@ import {
   clearMarks,
   columnBand,
   createPageGrid,
+  customMarkColors,
+  parseMarkColor,
   gridRegion,
   gridRow,
   GRID_MARGIN,
@@ -64,6 +66,35 @@ describe('createPageGrid', () => {
     ['cadre trop bas', { box: { ...box, bottom: box.top + MIN_BOX_SIDE / 2 } }],
   ])('refuse %s', (_name, change) => {
     expect(() => createPageGrid({ ...base, ...change })).toThrow(RangeError)
+  })
+})
+
+describe('couleurs au choix (retour QA du 12 déc.)', () => {
+  it('accepte n’importe quelle couleur écrite #rrggbb sur une case', () => {
+    expect(createPageGrid({ ...base, marks: { '1,1': '#ff9ec4', '1,2': '#000000', '2,1': '#ffffff' } }).marks).toHaveProperty(['1,1'], '#ff9ec4')
+  })
+
+  it.each(['red', '#fff', '#GGGGGG', '#FF9EC4', 'url(#x)', '#ff9ec4;', 'rgb(0,0,0)', ''])('refuse « %s » : seul un code #rrggbb en minuscules est gardé', (color) => {
+    expect(() => createPageGrid({ ...base, marks: { '1,1': color } })).toThrow(RangeError)
+  })
+
+  it.each([
+    ['#FF9EC4', '#ff9ec4'],
+    ['ff9ec4', '#ff9ec4'],
+    ['  #Ff9Ec4 ', '#ff9ec4'],
+  ])('lit le code saisi « %s »', (typed, kept) => {
+    expect(parseMarkColor(typed)).toBe(kept)
+  })
+
+  it.each(['', '#', '#ff9ec', '#ff9ec41', 'rose', '#ff 9ec', '##ff9ec4'])('ne lit pas « %s »', (typed) => {
+    expect(parseMarkColor(typed)).toBeNull()
+  })
+
+  it('repropose les couleurs au choix qui servent sur la grille, et celle en cours, sans la palette ni doublon', () => {
+    const marks = { '1,1': '#ff9ec4', '1,2': orange as string, '2,1': '#ff9ec4', '2,2': '#101010' }
+    expect(customMarkColors(marks, '#abcdef')).toEqual(['#ff9ec4', '#101010', '#abcdef'])
+    expect(customMarkColors(undefined, orange as string)).toEqual([])
+    expect(customMarkColors(marks, '#101010')).toEqual(['#ff9ec4', '#101010'])
   })
 })
 

@@ -80,6 +80,7 @@ test('règle une ligne de la grille proposée, puis reconnaît les cases semblab
   // La proposition est de 8 colonnes : on coupe une case en deux, une ligne de plus, puis on valide.
   await page.getByRole('button', { name: 'Ajouter une grille', exact: true }).click()
   await expect(page.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue('8', { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Corriger une ligne mal placée' }).click()
   await expect(page.getByRole('status', { name: 'Ligne en cours' })).toHaveText('Ligne 1 / 7')
   await page.getByRole('button', { name: 'Ajouter une colonne ici' }).click()
   await expect(page.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue('9')

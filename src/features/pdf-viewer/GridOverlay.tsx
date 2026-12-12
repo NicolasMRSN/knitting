@@ -42,7 +42,7 @@ interface GridOverlayProps extends GridProposal {
   readonly row?: number
   readonly column?: number
   readonly onCorner?: (corner: Corner, x: number, y: number) => void
-  /** Filets trouvés sur la page, en `manual` : les coins déplacés au doigt s'y collent s'ils en sont proches. */
+  /** Filets trouvés sur la page, en `manual` : la ligne qu'on corrige au doigt s'y colle si elle en est proche. */
   readonly lines?: PageLines
   /** Cases colorées à la main, et si les suites de plus de 3 cases portent leur nombre. */
   readonly marks?: GridMarks | undefined

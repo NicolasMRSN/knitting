@@ -40,7 +40,7 @@ export type GridChange = GridProposal & { readonly marks?: GridMarks }
 
 /**
  * Le réglage : le cadre (à ajuster aux coins), les colonnes et les rangs. `editingId` : on règle une grille déjà
- * enregistrée (sinon, une nouvelle). `lines` : les filets trouvés sur la page, où les coins s'aimantent.
+ * enregistrée (sinon, une nouvelle). `lines` : les filets trouvés sur la page, où la ligne qu'on corrige s'aimante.
  */
 export interface ManualSetup {
   readonly phase: 'manual'
@@ -53,6 +53,8 @@ export interface ManualSetup {
   /** La ligne qu'on déplace : côté (colonnes ou rangs) et numéro de 1 à N − 1 (dans l'ordre de la page), 0 quand il n'y en a pas. */
   readonly axis: Axis
   readonly line: number
+  /** La correction d’une ligne est ouverte : c’est seulement alors qu’elle se voit sur la page. */
+  readonly correcting?: boolean
 }
 
 /** Où en est l'ajout ou le réglage d'une grille : on règle (la recherche a déjà proposé un cadre), ou on cherche. */
@@ -85,6 +87,8 @@ export interface GridSetupApi {
   readonly detectGrid: () => void
   readonly update: (proposal: GridProposal) => void
   readonly setCounts: (columns: number, rows: number) => void
+  /** Ouvre ou referme la correction d’une ligne (fermée après chaque recherche). */
+  readonly setCorrecting: (correcting: boolean) => void
   /** Choisit la ligne à déplacer (côté et numéro) ; hors bornes, on reste dans la grille. */
   readonly selectLine: (axis: Axis, line: number) => void
   /** Pose la ligne choisie au point donné (fraction de la page). */
@@ -176,6 +180,10 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     show({ ...setup, proposal, line: fitLine(proposal, setup.axis, setup.line) })
   }
 
+  const setCorrecting = (correcting: boolean) => {
+    if (setup?.phase === 'manual') show({ ...setup, correcting })
+  }
+
   const selectLine = (axis: Axis, line: number) => {
     if (setup?.phase !== 'manual') return
     show({ ...setup, axis, line: fitLine(setup.proposal, axis, line) })
@@ -213,5 +221,5 @@ export function useGridSetup({ handle, documentId, page, onCreate, onUpdate, onR
     show(null)
   }
 
-  return { setup, start, edit, cancel, detectGrid, update, setCounts, selectLine, moveLine, addLine, removeLine, save, remove }
+  return { setup, start, edit, cancel, detectGrid, update, setCounts, setCorrecting, selectLine, moveLine, addLine, removeLine, save, remove }
 }

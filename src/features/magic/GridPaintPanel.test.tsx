@@ -40,7 +40,8 @@ describe('<GridPaintPanel />', () => {
   it('propose les couleurs de la palette, celle qui sert signalée', async () => {
     const { user, onColor } = setup()
     const group = screen.getByRole('group', { name: 'Couleurs' })
-    expect(group.querySelectorAll('button')).toHaveLength(MARK_COLORS.length)
+    // La palette, plus « ＋ » pour une couleur au choix.
+    expect(group.querySelectorAll('button')).toHaveLength(MARK_COLORS.length + 1)
     expect(screen.getByRole('button', { name: 'Couleur Orange' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: 'Couleur Vert sapin' }))
     expect(onColor).toHaveBeenCalledWith(green)
@@ -77,6 +78,65 @@ describe('<GridPaintPanel />', () => {
     const { user, onClose } = setup()
     await user.click(screen.getByRole('button', { name: 'Terminer' }))
     expect(onClose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('<GridPaintPanel /> : couleur au choix (retour QA du 12 déc.)', () => {
+  const more = () => screen.getByRole('button', { name: 'Autre couleur' })
+
+  it('« ＋ » ouvre le nuancier et la saisie d’un code, fermés d’emblée', async () => {
+    const { user } = setup()
+    expect(more()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('Code couleur')).not.toBeInTheDocument()
+    await user.click(more())
+    expect(more()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Nuancier')).toHaveAttribute('type', 'color')
+    expect(screen.getByLabelText('Code couleur')).toHaveValue('#d9663f')
+    await user.click(more())
+    expect(screen.queryByLabelText('Code couleur')).not.toBeInTheDocument()
+  })
+
+  it('prend le code saisi, avec ou sans #, et referme', async () => {
+    const { user, onColor } = setup()
+    await user.click(more())
+    await user.clear(screen.getByLabelText('Code couleur'))
+    await user.type(screen.getByLabelText('Code couleur'), 'FF9EC4')
+    await user.click(screen.getByRole('button', { name: 'Utiliser cette couleur' }))
+    expect(onColor).toHaveBeenCalledWith('#ff9ec4')
+    expect(screen.queryByLabelText('Code couleur')).not.toBeInTheDocument()
+  })
+
+  it('reporte la couleur du nuancier dans le code', async () => {
+    const { user, onColor } = setup()
+    await user.click(more())
+    fireEvent.input(screen.getByLabelText('Nuancier'), { target: { value: '#112233' } })
+    expect(screen.getByLabelText('Code couleur')).toHaveValue('#112233')
+    await user.click(screen.getByRole('button', { name: 'Utiliser cette couleur' }))
+    expect(onColor).toHaveBeenCalledWith('#112233')
+  })
+
+  it('dit quand le code n’en est pas un, sans rien changer, et se tait dès qu’il est corrigé', async () => {
+    const { user, onColor } = setup()
+    await user.click(more())
+    await user.clear(screen.getByLabelText('Code couleur'))
+    await user.type(screen.getByLabelText('Code couleur'), 'rose')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Utiliser cette couleur' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Code attendu : # suivi de 6 caractères (0–9, a–f).')
+    expect(onColor).not.toHaveBeenCalled()
+    await user.clear(screen.getByLabelText('Code couleur'))
+    await user.type(screen.getByLabelText('Code couleur'), '#abcdef')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('repropose les couleurs au choix déjà posées sur la grille, et signale celle en cours', async () => {
+    const { user, onColor } = setup({ color: '#ff9ec4', marks: { '1,1': '#101010', '1,2': orange as string } })
+    const group = screen.getByRole('group', { name: 'Couleurs' })
+    expect(group.querySelectorAll('button')).toHaveLength(MARK_COLORS.length + 3)
+    expect(screen.getByRole('button', { name: 'Couleur #ff9ec4' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('#ff9ec4 : touchez une case')
+    await user.click(screen.getByRole('button', { name: 'Couleur #101010' }))
+    expect(onColor).toHaveBeenCalledWith('#101010')
   })
 })
 

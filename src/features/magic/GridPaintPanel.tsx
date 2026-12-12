@@ -1,4 +1,5 @@
-import { MARK_COLORS, MARK_COLOR_NAMES, type GridMarks } from '../../domain/pagegrid'
+import { MARK_COLOR_NAMES, type GridMarks } from '../../domain/pagegrid'
+import { MarkColorPicker } from './MarkColorPicker'
 import type { SimilarState } from './useSimilarCells'
 
 /** La reconnaissance des cases semblables : la case choisie, la recherche, la proposition à corriger puis à valider. */
@@ -18,7 +19,7 @@ interface GridPaintPanelProps {
   readonly grids: readonly { readonly id: string; readonly name: string }[]
   readonly gridId: string
   readonly onGrid: (id: string) => void
-  /** La couleur qui sert : une de la palette fermée. */
+  /** La couleur qui sert, « #rrggbb » : de la palette ou au choix. */
   readonly color: string
   readonly marks: GridMarks | undefined
   readonly showRuns: boolean
@@ -99,7 +100,7 @@ function SimilarSection({ similar, colorName }: { similar: SimilarControls; colo
 
 /**
  * 🪄 sur une grille du PDF : on ne reconnaît pas les symboles (ADR-0007), les cases se colorent à la main, une
- * par une, en les touchant dans le conteneur de la grille. Le panneau garde la palette, le nombre des suites et « Tout effacer ».
+ * par une, en les touchant dans le conteneur de la grille. Le panneau garde les couleurs, le nombre des suites et « Tout effacer ».
  */
 export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, onColor, onToggleRuns, onClear, onClose, similar }: GridPaintPanelProps) {
   const gridName = grids.find((candidate) => candidate.id === gridId)?.name ?? ''
@@ -122,19 +123,7 @@ export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, 
           ))}
         </div>
       )}
-      <div role="group" aria-label="Couleurs" className="magic-swatches">
-        {MARK_COLORS.map((entry) => (
-          <button
-            key={entry}
-            type="button"
-            className="magic-swatch"
-            style={{ background: entry }}
-            aria-label={`Couleur ${MARK_COLOR_NAMES[entry] ?? entry}`}
-            aria-pressed={entry === color}
-            onClick={() => onColor(entry)}
-          />
-        ))}
-      </div>
+      <MarkColorPicker color={color} marks={marks} onColor={onColor} />
       {similar?.state.phase !== 'proposal' && (
         <p role="status" className="magic-hint">
           {`${colorName} : touchez une case de « ${gridName} » pour la colorer, retouchez-la pour l’enlever.`}

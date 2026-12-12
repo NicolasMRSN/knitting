@@ -118,6 +118,9 @@ describe('<NotesPane /> — pose des grilles repérées sur le PDF', () => {
     const { user, onCreate } = setup()
     await user.click(addButton())
     await screen.findByText(/Grille trouvée automatiquement/)
+    // La ligne bleue n'apparaît qu'à la demande.
+    expect(screen.queryByRole('button', { name: 'Ligne 1 des colonnes' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Corriger une ligne mal placée' }))
     expect(screen.getByRole('button', { name: 'Ligne 1 des colonnes' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Ajouter une colonne ici' }))
     expect(screen.getByRole('spinbutton', { name: 'Colonnes' })).toHaveValue(11)

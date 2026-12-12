@@ -11,7 +11,7 @@ export interface GridTracking {
 
 interface GridBarProps {
   readonly setup: GridSetup | null
-  readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'selectLine' | 'addLine' | 'removeLine' | 'save' | 'remove'>
+  readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'setCorrecting' | 'selectLine' | 'addLine' | 'removeLine' | 'save' | 'remove'>
   readonly tracking: GridTracking | null
 }
 
@@ -62,6 +62,9 @@ function LineBar({ proposal, axis, line, api }: { proposal: GridProposal; axis: 
   const count = interiorLines(proposal, axis)
   return (
     <div className="grid-lines-bar">
+      <p className="grid-legend">
+        <strong>Ligne bleue : la ligne que vous corrigez.</strong> Glissez sa pastille pour la remettre au bon endroit, ou passez à une autre avec ◀ ▶.
+      </p>
       <div className="grid-axis" role="group" aria-label="Lignes à régler">
         {(['column', 'row'] as const).map((side) => (
           <button key={side} type="button" aria-pressed={axis === side} onClick={() => api.selectLine(side, line)}>
@@ -86,6 +89,9 @@ function LineBar({ proposal, axis, line, api }: { proposal: GridProposal; axis: 
           Retirer cette ligne
         </button>
       </div>
+      <button type="button" onClick={() => api.setCorrecting(false)}>
+        Fermer la correction
+      </button>
     </div>
   )
 }
@@ -96,6 +102,7 @@ function ManualBar({
   editingId,
   axis,
   line,
+  correcting = false,
   api,
 }: {
   proposal: GridProposal
@@ -103,6 +110,7 @@ function ManualBar({
   editingId: string | null
   axis: Axis
   line: number
+  correcting?: boolean | undefined
   api: GridBarProps['api']
 }) {
   const [removing, setRemoving] = useState(false)
@@ -113,7 +121,13 @@ function ManualBar({
         <Stepper label="Colonnes" noun="colonnes" value={proposal.columns} onChange={(columns) => api.setCounts(columns, proposal.rows)} />
         <Stepper label="Rangs" noun="rangs" value={proposal.rows} onChange={(rows) => api.setCounts(proposal.columns, rows)} />
       </div>
-      <LineBar proposal={proposal} axis={axis} line={line} api={api} />
+      {correcting ? (
+        <LineBar proposal={proposal} axis={axis} line={line} api={api} />
+      ) : (
+        <button type="button" onClick={() => api.setCorrecting(true)}>
+          Corriger une ligne mal placée
+        </button>
+      )}
       <button type="button" className="primary" onClick={api.detectGrid}>
         <span aria-hidden="true">↻ </span>Chercher à nouveau
       </button>

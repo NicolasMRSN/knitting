@@ -75,6 +75,12 @@ describe('updateProject', () => {
     expect(updateProject(project, {}, 2000)).toBe(project)
   })
 
+  it('masque le marqueur de colonne, et le remet', () => {
+    const hidden = updateProject(make(), { columnHidden: true }, 2000)
+    expect(hidden).toMatchObject({ columnHidden: true, updatedAt: 2000 })
+    expect(updateProject(hidden, { columnHidden: false }, 3000).columnHidden).toBe(false)
+  })
+
   it('renomme avec le même nettoyage que la création', () => {
     const project = make()
     expect(updateProject(project, { name: '  Cardigan ' }, 2000).name).toBe('Cardigan')

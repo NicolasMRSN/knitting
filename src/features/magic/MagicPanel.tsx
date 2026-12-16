@@ -1,4 +1,5 @@
 import { countMarker, countSymbol, type Chart, type MagicMarker, type Overrides } from '../../domain/charts'
+import { OpacityField } from './OpacityField'
 import { PALETTE, symbolLabel } from './symbols'
 import type { MagicEditor } from './useMagicEditor'
 
@@ -89,6 +90,8 @@ export function MagicPanel(props: MagicPanelProps) {
           />
         ))}
       </div>
+
+      {selected && <OpacityField name={`« ${selected.name} »`} value={selected.opacity ?? 100} onChange={editor.setOpacity} />}
 
       <div className="magic-row">
         <input

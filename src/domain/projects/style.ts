@@ -1,3 +1,4 @@
+import { isMarkerOpacity, MARKER_OPACITY } from '../charts'
 import { parseMarkColor } from '../pagegrid'
 import type { Project } from './project'
 
@@ -69,6 +70,22 @@ const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Ma
 export function readableOn(color: string): string {
   const light = luminance(color)
   return contrast(light, luminance(INK)) >= contrast(light, luminance(PAPER)) ? INK : PAPER
+}
+
+/**
+ * Règle l'opacité d'une couleur de case sur les grilles du PDF (un marqueur magique = une couleur).
+ * Une couleur opaque ne garde rien ; même projet quand rien ne change.
+ */
+export function setMarkOpacity(project: Project, color: string, opacity: number, now: number): Project {
+  const key = parseMarkColor(color)
+  if (key === null) throw new RangeError(`Couleur illisible : ${color}`)
+  if (!isMarkerOpacity(opacity)) throw new RangeError(`Opacité hors bornes : ${opacity}`)
+  const { markOpacity = {}, ...rest } = project
+  if ((markOpacity[key] ?? MARKER_OPACITY.max) === opacity) return project
+  const others = Object.entries(markOpacity).filter(([other]) => other !== key)
+  const entries = opacity === MARKER_OPACITY.max ? others : [...others, [key, opacity] as const]
+  const updatedAt = Math.max(project.updatedAt, now)
+  return entries.length === 0 ? { ...rest, updatedAt } : { ...rest, markOpacity: Object.fromEntries(entries), updatedAt }
 }
 
 const COLOR_KEYS =['rowColor', 'columnColor', 'veilColor', 'oddColor', 'evenColor'] as const

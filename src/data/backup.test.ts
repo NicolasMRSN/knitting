@@ -487,7 +487,12 @@ describe('sauvegarde v5 : grilles liées, compteurs liés, curseur et couleurs (
       { type: 'PREV_ROW' },
     ] as const
     for (const event of events) project = trackProject(project, event, 3000)
-    return setMarkerStyle(project, { rowColor: '#112233', parity: true }, 4000)
+    return {
+      ...setMarkerStyle(project, { rowColor: '#112233', parity: true }, 4000),
+      columnHidden: true,
+      markOpacity: { '#ff6a00': 40 },
+      markers: [{ id: 'mm', name: 'Jetés', color: '#ffc08a', symbolId: 'o', opacity: 60 }],
+    }
   })()
 
   it('relit tout tel quel, y compris un rang de départ négatif et le journal des rangs', () => {
@@ -500,7 +505,10 @@ describe('sauvegarde v5 : grilles liées, compteurs liés, curseur et couleurs (
 
   it.each([
     ['une couleur de marqueur qui n’est pas un code (url(…) = requête réseau)', { markerStyle: { ...rich.markerStyle, rowColor: 'url(http://x)' } }],
-    ['un curseur hors de sa case', { tracker: { ...rich.tracker, stitchOffset: 2 } }],
+    ['une opacité de cases hors des bornes', { markOpacity: { '#ff6a00': 0 } }],
+    ['une opacité pour ce qui n’est pas une couleur', { markOpacity: { 'url(#x)': 50 } }],
+    ['une opacité de marqueur hors des bornes', { markers: [{ ...rich.markers[0], opacity: 500 }] }],
+    ['un curseur hors de sa case',{ tracker: { ...rich.tracker, stitchOffset: 2 } }],
     ['un journal mal formé', { tracker: { ...rich.tracker, trail: { '1': { grids: 'a' } } } }],
     ['des milliers de compteurs (chaque rang les compare deux à deux)', { tracker: { ...rich.tracker, counters: Array.from({ length: 501 }, (_, i) => ({ id: `c${i}`, name: 'x', kind: 'manual', startRow: 1, value: 0 })) } }],
     ['un journal démesuré', { tracker: { ...rich.tracker, trail: Object.fromEntries(Array.from({ length: 20_001 }, (_, i) => [String(i), { grids: [], pushed: [], held: [] }])) } }],

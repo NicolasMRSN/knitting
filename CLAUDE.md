@@ -10,8 +10,8 @@ Application web progressive, **local-first et hors ligne**, qui joue le rôle de
 | Projet | `Project` | Instance d'un patron avec son état. Un patron → N projets |
 | Rang / colonne | `rowPointer` / `stitchPointer` | Le program counter. Colonne = ligne glissable, persistante d'un rang à l'autre |
 | Grille / légende | `Chart` / `Legend` | Matrice de symboles / table symbole → opération |
-| Marqueur de rang | `RowMarker` | Mode `band` (surligné), `inverted` (voile tout sauf le rang) ou `off` ; couleurs au choix, voile alterné rang pair / impair (`Project.markerStyle`, ADR-0013) |
-| Marqueur magique (🪄) | `MagicMarker` | Symbole + couleur nommée : colore toutes les cases identiques, nombres sur les suites > 3 (ADR-0009). Annotation du Projet, ≠ `RowMarker` |
+| Marqueur de rang | `RowMarker` | Mode `band` (surligné), `inverted` (voile tout sauf le rang) ou `off` ; couleurs au choix, voile alterné rang pair / impair (`Project.markerStyle`, ADR-0013). Le marqueur de colonne se masque à part (`Project.columnHidden`) |
+| Marqueur magique (🪄) | `MagicMarker` | Symbole + couleur nommée : colore toutes les cases identiques, nombres sur les suites > 3 (ADR-0009). Annotation du Projet, ≠ `RowMarker`. Opacité réglable (20–100 %) par marqueur (`MagicMarker.opacity`) et, sur les grilles du PDF, par couleur (`Project.markOpacity`) |
 | Compteur | `Counter` (`manual` / `follow` / `rule`) | Créé à la main : un nom + « quand il monte » (ADR-0006) ; peut ne compter que les rangs d'une grille (`gridId`) et avancer avec d'autres (`link`, ADR-0013) |
 | Mise en forme, « en même temps » | `Counter` de `kind: 'rule'` | « tous les N rangs, K fois », dérivé du rang courant |
 | Motif / répétitions | `Counter` de `kind: 'follow'` avec `every` | Boucle de N rangs + compte des répétitions |

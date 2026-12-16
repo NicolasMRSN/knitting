@@ -23,6 +23,14 @@ describe('<GridOverlay />', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('colonne masquée : le rang reste surligné, sans trait, poignée ni numéro mis en avant', () => {
+    const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={3} numbered onColumn={vi.fn()} columnHidden />)
+    expect(container.querySelector('.grid-band')).toBeInTheDocument()
+    expect(container.querySelector('.grid-cursor')).not.toBeInTheDocument()
+    expect(screen.queryByRole('slider', { name: 'Marqueur de colonne' })).not.toBeInTheDocument()
+    expect(container.querySelector('.grid-column-number.current')).not.toBeInTheDocument()
+  })
+
   it('surligne le rang et marque la colonne en suivi, sans les filets', () => {
     const { container } = renderInPage(<GridOverlay {...grid} mode="track" row={1} column={1} />)
     const band = container.querySelector<HTMLElement>('.grid-band')
@@ -119,6 +127,17 @@ describe('<GridOverlay />', () => {
     expect(Number(first?.getAttribute('y'))).toBeCloseTo(0.55)
     expect(Number(first?.getAttribute('width'))).toBeCloseTo(0.08)
     expect(Number(first?.getAttribute('height'))).toBeCloseTo(0.05)
+  })
+
+  it('applique à chaque couleur son opacité, y compris aux cases proposées (retour QA)', () => {
+    const [orange, green] = MARK_COLORS
+    const { container } = renderInPage(
+      <GridOverlay {...grid} mode="track" marks={{ '1,1': orange as string, '2,3': green as string }} proposal={{ cells: ['3,3'], color: orange as string }} markOpacity={{ [orange as string]: 40 }} />,
+    )
+    const opacityOf = (cell: string) => container.querySelector(`[data-cell="${cell}"]`)?.getAttribute('fill-opacity')
+    expect(opacityOf('1,1')).toBe('0.4')
+    expect(opacityOf('3,3')).toBe('0.4')
+    expect(opacityOf('2,3')).toBeNull()
   })
 
   describe('les marqueurs ne retirent rien aux cases colorées (retour QA du 11 déc.)', () => {

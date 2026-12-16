@@ -15,8 +15,15 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .actions button { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; font-weight: 700; }
 .actions button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
 /* Sous « Rang suivant » : la place dans la grille suivie, sur une ligne. */
-.actions button.primary small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; color: #fff; font-size: .74rem; font-weight: 600; }
-.actions button.primary { min-width: 0; }
+.actions button.primary small { color: #fff; font-size: .74rem; font-weight: 600; }
+/* Le nom de la grille se coupe ; la place dans la grille passe à la ligne plutôt que de disparaître. */
+.next-detail { display: flex; flex-wrap: wrap; justify-content: center; column-gap: .3em; max-width: 100%; line-height: 1.2; }
+.next-detail span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.actions button.primary { min-width: 0; line-height: 1.2; padding: 0 4px; }
+/* Sous la grille : ▶ − Rang suivant ◀, à portée de pouce. */
+.actions.with-column { grid-template-columns: 44px 48px minmax(0, 1fr) 44px; gap: 6px; }
+.actions.with-column button { min-height: 60px; padding: 0 2px; }
+.actions.with-column button.primary { font-size: 1.1rem; }
 .actions button:disabled { opacity: .4; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -139,6 +146,11 @@ main { max-width: 430px; margin: 0 auto; padding: 12px; }
 .magic-numbers { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: .85rem; font-weight: 600; }
 .magic-numbers input { width: 22px; height: 22px; }
 .magic-hint { margin: 0; font-size: .8rem; color: #4a4453; }
+.magic-opacity { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; column-gap: 8px; }
+.magic-opacity p { grid-column: 1 / -1; margin: 0; font-size: .8rem; color: #4a4453; }
+.magic-opacity button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; font-weight: 800; color: var(--ink); }
+.magic-opacity button:disabled { opacity: .4; }
+.magic-opacity input { width: 100%; min-height: 44px; accent-color: var(--primary); }
 .magic-head { gap: 8px; }
 .magic-head strong { margin-right: auto; }
 .magic-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
@@ -255,7 +267,7 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-overlay { position: absolute; inset: 0; pointer-events: none; }
 .grid-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 /* Épaisseur constante à l'écran pour les seuls traits (filets, cadre, ligne choisie, cases proposées), pas pour les cases colorées. */
-.grid-lines path, .grid-frame, .grid-line-selected, .grid-proposal, .grid-mark-lines { vector-effect: non-scaling-stroke; }
+.grid-lines path, .grid-frame, .grid-line-selected, .grid-mark-lines { vector-effect: non-scaling-stroke; }
 .grid-lines path { fill: none; stroke: #2f7d4f; stroke-width: 1; opacity: .75; }
 .grid-frame { fill: rgba(47, 125, 79, .08); stroke: #2f7d4f; stroke-width: 2.5; }
 .grid-overlay[data-mode='manual'] .grid-lines path { stroke: #d9663f; }
@@ -270,7 +282,6 @@ input::placeholder { color: #645d6e; opacity: 1; }
    cacher de ce qu'elle contient, même quand elle ne fait que quelques pixels. Pas de mix-blend-mode : il fait disparaître des cases sur iOS. */
 .grid-band { position: absolute; background: rgba(242, 183, 5, .22); outline: calc(1.5px / var(--page-scale, 1)) solid #8a5a00; pointer-events: none; }
 /* Cases proposées par la reconnaissance : bord plein et fond vif, jamais confondues avec une case déjà colorée. */
-.grid-proposal { fill: rgba(255, 106, 0, .55); stroke: #b8430a; stroke-width: 2; }
 /* Rang « inversé » : un voile translucide sur les autres rangs, le rang en cours reste nu. */
 .grid-veil { position: absolute; pointer-events: none; }
 /* Le trait de colonne, posé librement : fin, de la couleur choisie, liseré de blanc pour se voir sur une case sombre. */
@@ -313,8 +324,6 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .magic-tolerance-ends { display: flex; justify-content: space-between; }
 .magic-tolerance input[type='range'] { width: 100%; min-height: 44px; }
 .grid-line-pick output { text-align: center; font-weight: 700; font-size: .9rem; }
-.grid-bar-track { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
-.grid-bar-track output { font-weight: 700; font-size: .9rem; }
 .grid-step input[type='number'] { width: 100%; min-width: 0; height: 44px; text-align: center; font: inherit; font-weight: 700; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); -moz-appearance: textfield; }
 .grid-step input[type='number']::-webkit-inner-spin-button, .grid-step input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 

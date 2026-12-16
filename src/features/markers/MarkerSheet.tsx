@@ -48,13 +48,20 @@ interface MarkerSheetProps {
   readonly mode: RowMarkerMode
   /** Le rang du projet : il dit laquelle des deux couleurs de voile sert en ce moment. */
   readonly row: number
+  readonly columnHidden: boolean
   readonly onStyle: (patch: Partial<MarkerStyle>) => void
   readonly onMode: (mode: RowMarkerMode) => void
+  readonly onColumnHidden: (hidden: boolean) => void
   readonly onClose: () => void
 }
 
-/** « 🎨 Marqueurs » : le mode du marqueur de rang et les couleurs des deux marqueurs (retour QA du 12 déc.). */
-export function MarkerSheet({ style, mode, row, onStyle, onMode, onClose }: MarkerSheetProps) {
+const COLUMN_MODES: readonly (readonly [boolean, string])[] = [
+  [false, 'Affiché'],
+  [true, 'Masqué'],
+]
+
+/** « 🎨 Marqueurs » : le mode des marqueurs de rang et de colonne, et leurs couleurs (retour QA). */
+export function MarkerSheet({ style, mode, row, columnHidden, onStyle, onMode, onColumnHidden, onClose }: MarkerSheetProps) {
   const now = (odd: boolean) => ((row % 2 === 1) === odd ? ' (en ce moment)' : '')
   return (
     <Sheet title="Marqueurs" onClose={onClose}>
@@ -84,7 +91,15 @@ export function MarkerSheet({ style, mode, row, onStyle, onMode, onClose }: Mark
           )}
         </>
       )}
-      <Swatches label="Couleur de la colonne" color={style.columnColor} onColor={(columnColor) => onStyle({ columnColor })} />
+      <h3 className="sheet-label">Marqueur de colonne</h3>
+      <div className="sheet-segments" role="group" aria-label="Marqueur de colonne">
+        {COLUMN_MODES.map(([value, label]) => (
+          <button key={label} type="button" aria-pressed={columnHidden === value} onClick={() => onColumnHidden(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {!columnHidden && <Swatches label="Couleur de la colonne" color={style.columnColor} onColor={(columnColor) => onStyle({ columnColor })} />}
     </Sheet>
   )
 }

@@ -125,10 +125,10 @@ function shiftInto(value: number, size: number, margin: number): number {
  * Déplace la vue, au minimum, pour que `target` (un point de la page, en fractions) reste visible à `margin`
  * pixels des bords : le marqueur de colonne ne sort pas de l'écran quand on avance, même zoomé. Même vue si rien à faire.
  */
-export function panToInclude(frame: Frame, view: View, region: Region, page: Size, target: { readonly x: number; readonly y: number }, margin: number): View {
-  const localX = (target.x - region.x) * page.width * view.scale + view.x
+export function panToInclude(frame: Frame, view: View, region: Region, page: Size, target: { readonly x?: number | undefined; readonly y: number }, margin: number): View {
   const localY = (target.y - region.y) * page.height * view.scale + view.y
-  const dx = shiftInto(localX, frame.viewport.width, margin)
+  // Sans abscisse (colonne masquée), la vue ne suit que la hauteur.
+  const dx = target.x === undefined ? 0 : shiftInto((target.x - region.x) * page.width * view.scale + view.x, frame.viewport.width, margin)
   const dy = shiftInto(localY, frame.viewport.height, margin)
   if (dx === 0 && dy === 0) return view
   return clampView(frame, { ...view, x: view.x + dx, y: view.y + dy })

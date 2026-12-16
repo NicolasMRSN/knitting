@@ -2,17 +2,9 @@ import { useState } from 'react'
 import { interiorLines, type Axis, type GridProposal } from '../../domain/pagegrid'
 import type { GridSetup, GridSetupApi } from './useGridSetup'
 
-/** Suivi : la colonne marquée dans la grille du projet (colonne 1 à droite, on avance vers la gauche). */
-export interface GridTracking {
-  readonly column: number
-  readonly columns: number
-  readonly onColumn: (column: number) => void
-}
-
 interface GridBarProps {
   readonly setup: GridSetup | null
   readonly api: Pick<GridSetupApi, 'cancel' | 'detectGrid' | 'setCounts' | 'setCorrecting' | 'selectLine' | 'addLine' | 'removeLine' | 'save' | 'remove'>
-  readonly tracking: GridTracking | null
 }
 
 /** Un nombre entier de 1 ou plus : le reste d'une saisie en cours (champ vide, « 0 », « 1.5 ») n'est pas encore une valeur. */
@@ -148,32 +140,11 @@ function ManualBar({
   )
 }
 
-
-/** La colonne marquée dans la grille suivie, toujours à portée : ▶ ◀ (colonne 1 à droite, on avance vers la gauche). */
-export function ColumnBar({ tracking }: { tracking: GridTracking }) {
-  return (
-    <div className="grid-bar grid-bar-track">
-      <button type="button" aria-label="Colonne précédente (vers la droite)" disabled={tracking.column <= 1} onClick={() => tracking.onColumn(tracking.column - 1)}>
-        ▶
-      </button>
-      <output aria-label="Colonne en cours">{`Colonne ${tracking.column} / ${tracking.columns}`}</output>
-      <button
-        type="button"
-        aria-label="Colonne suivante (vers la gauche)"
-        disabled={tracking.column >= tracking.columns}
-        onClick={() => tracking.onColumn(tracking.column + 1)}
-      >
-        ◀
-      </button>
-    </div>
-  )
-}
-
 /**
- * Sous la page du PDF : selon l'étape de l'ajout d'une grille (recherche automatique, puis réglage : coins à ajuster au doigt,
- * colonnes et rangs, « Chercher à nouveau »), ou la colonne marquée une fois la grille en place. Rien d'autre qu'un bouton : jamais un geste seul.
+ * Sous la page du PDF, pendant l'ajout ou le réglage d'une grille : recherche automatique, puis coins à ajuster au doigt,
+ * colonnes et rangs, « Chercher à nouveau ». Rien d'autre qu'un bouton : jamais un geste seul.
  */
-export function GridBar({ setup, api, tracking }: GridBarProps) {
+export function GridBar({ setup, api }: GridBarProps) {
   if (setup?.phase === 'detecting') {
     return (
       <div className="grid-bar">
@@ -193,5 +164,5 @@ export function GridBar({ setup, api, tracking }: GridBarProps) {
       </div>
     )
   }
-  return tracking ? <ColumnBar tracking={tracking} /> : null
+  return null
 }

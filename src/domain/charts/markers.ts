@@ -18,7 +18,14 @@ export interface MagicMarker {
   readonly name: string
   readonly color: string
   readonly symbolId: SymbolId
+  /** En pourcentage ; absent : opaque. Moins opaque, on voit encore le symbole sous la couleur. */
+  readonly opacity?: number
 }
+
+/** Les bornes et le pas du réglage d'opacité d'un marqueur, en pourcentage. */
+export const MARKER_OPACITY = { min: 20, max: 100, step: 10 } as const
+
+export const isMarkerOpacity = (value: number): boolean => Number.isInteger(value) && value >= MARKER_OPACITY.min && value <= MARKER_OPACITY.max
 
 /** Correction manuelle case par case : `markerId` pour ajouter, `null` pour retirer la couleur. */
 export type Overrides = Readonly<Record<string, string | null>>
@@ -136,8 +143,9 @@ export function applyMagic(markers: readonly MagicMarker[], input: MagicInput): 
 export function updateMarker(
   markers: readonly MagicMarker[],
   id: string,
-  patch: { readonly color?: string; readonly name?: string },
+  patch: { readonly color?: string; readonly name?: string; readonly opacity?: number },
 ): readonly MagicMarker[] {
+  if (patch.opacity !== undefined && !isMarkerOpacity(patch.opacity)) throw new RangeError(`Opacité hors bornes : ${patch.opacity}`)
   if (!markers.some((marker) => marker.id === id)) return markers
   return markers.map((marker) =>
     marker.id === id
@@ -145,6 +153,7 @@ export function updateMarker(
           ...marker,
           color: patch.color ?? marker.color,
           name: patch.name?.trim() || marker.name,
+          ...(patch.opacity === undefined ? {} : { opacity: patch.opacity }),
         }
       : marker,
   )

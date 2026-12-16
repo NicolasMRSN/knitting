@@ -38,7 +38,7 @@ export interface PageViewHandle {
   /** Zone visible, en coordonnées normalisées de la page ; `null` tant que la page n'est pas prête. */
   visibleRegion(): Region | null
   /** Garde ce point de la page (fractions 0–1) à l'écran en déplaçant la vue au minimum ; rien à faire tant qu'on n'a pas zoomé ou déplacé. */
-  reveal(point: InkPoint): void
+  reveal(point: { readonly x?: number | undefined; readonly y: number }): void
 }
 
 interface PageViewProps {

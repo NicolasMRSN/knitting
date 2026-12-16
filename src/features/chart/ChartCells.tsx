@@ -74,16 +74,17 @@ export const ChartCells = memo(function ChartCells({
     const symbols: ReactNode[] = []
     const pills: ReactNode[] = []
     const span = { cols: chart.cols, cellWidth: CELL_WIDTH }
-    const colorOf = new Map(markers.map((marker) => [marker.id, marker.color]))
+    const markerOf = new Map(markers.map((marker) => [marker.id, marker]))
     for (let row = 1; row <= chart.rows; row++) {
       const y = (chart.rows - row) * CELL_HEIGHT
       const resolved = resolveRow(chart, markers, overrides, row)
       resolved.forEach((markerId, index) => {
         const x = colLeft(span, index + 1)
-        const color = markerId ? colorOf.get(markerId) : undefined
-        if (color) {
+        const marker = markerId ? markerOf.get(markerId) : undefined
+        if (marker) {
+          const fillOpacity = marker.opacity === undefined || marker.opacity >= 100 ? undefined : marker.opacity / 100
           fills.push(
-            <rect key={`f${row},${index}`} x={x} y={y} width={CELL_WIDTH} height={CELL_HEIGHT} fill={color} />,
+            <rect key={`f${row},${index}`} x={x} y={y} width={CELL_WIDTH} height={CELL_HEIGHT} fill={marker.color} fillOpacity={fillOpacity} />,
           )
         }
         const symbol = chart.cells[row - 1]?.[index] ?? 'e'

@@ -9,6 +9,7 @@ import {
   linePosition,
   markKey,
   markRuns,
+  paintMarks,
   rowBand,
   snapToLines,
   type Axis,
@@ -46,6 +47,8 @@ interface GridOverlayProps extends GridProposal {
   readonly column?: number
   /** Place du trait dans sa colonne (0 = bord gauche, 1 = bord droit). */
   readonly offset?: number
+  /** En suivi : pas de marqueur de colonne (ni trait, ni poignée, ni numéro mis en avant). */
+  readonly columnHidden?: boolean
   /** Marqueur de rang : surligné, inversé (le reste voilé) ou masqué ; et les couleurs choisies. */
   readonly rowMode?: RowMarkerMode
   readonly colors?: MarkerColors
@@ -65,8 +68,15 @@ interface GridOverlayProps extends GridProposal {
   readonly lineAxis?: Axis
   readonly line?: number
   readonly onLine?: (value: number) => void
-  /** Cases (« rang,colonne ») proposées par la reconnaissance des cases semblables : surlignées en attendant d'être validées. */
-  readonly proposal?: readonly string[]
+  /** Cases (« rang,colonne ») proposées par la reconnaissance des cases semblables, montrées dans la couleur choisie en attendant d'être validées. */
+  readonly proposal?: CellProposal | undefined
+  /** Opacité des cases de chaque couleur, en pourcentage ; couleur absente : opaque. */
+  readonly markOpacity?: Readonly<Record<string, number>> | undefined
+}
+
+export interface CellProposal {
+  readonly cells: readonly string[]
+  readonly color: string
 }
 
 const pct = (fraction: number): string => `${fraction * 100}%`
@@ -310,7 +320,10 @@ function SelectedLine({ grid, axis, line }: { grid: GridProposal; axis: Axis; li
  * Les cases colorées : un aplat opaque, qui remplace la couleur de la case (retour QA du 11 déc. : une couleur claire doit
  * pouvoir couvrir une case sombre). Leur contour, en un seul tracé, redessine le quadrillage qu'elles cachent.
  */
-function MarkCells({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
+/** Le `fill-opacity` d'une case ; rien pour une couleur opaque. */
+const fillOpacityOf = (percent: number | undefined) => (percent === undefined || percent >= 100 ? undefined : percent / 100)
+
+function MarkCells({ grid, marks, proposed, opacity }: { grid: GridProposal; marks: GridMarks; proposed: ReadonlySet<string>; opacity: Readonly<Record<string, number>> | undefined }) {
   const cells = Object.entries(marks).map(([key, color]) => {
     const [row = 0, column = 0] = key.split(',').map(Number)
     const { top, bottom } = rowBand(grid, row)
@@ -320,21 +333,11 @@ function MarkCells({ grid, marks }: { grid: GridProposal; marks: GridMarks }) {
   return (
     <>
       {cells.map(({ key, color, x, y, width, height }) => (
-        <rect key={key} className="grid-mark" data-cell={key} fill={color} x={x} y={y} width={width} height={height} />
+        <rect key={key} className={proposed.has(key) ? 'grid-mark grid-proposal' : 'grid-mark'} data-cell={key} fill={color} fillOpacity={fillOpacityOf(opacity?.[color])} x={x} y={y} width={width} height={height} />
       ))}
       <path className="grid-mark-lines" d={cells.map(({ x, y, width, height }) => `M${x} ${y}h${width}v${height}h${-width}Z`).join('')} />
     </>
   )
-}
-
-/** Les cases proposées, pas encore colorées : un surlignage vif à bord plein, qu'on ne confond pas avec une case colorée. */
-function ProposalCells({ grid, cells }: { grid: GridProposal; cells: readonly string[] }) {
-  return cells.map((key) => {
-    const [row = 0, column = 0] = key.split(',').map(Number)
-    const { top, bottom } = rowBand(grid, row)
-    const { left, right } = columnBand(grid, column)
-    return <rect key={key} className="grid-proposal" data-cell={key} x={left} y={top} width={right - left} height={bottom - top} />
-  })
 }
 
 /** Le nombre de cases de chaque suite de plus de 3, au milieu de la suite. */
@@ -399,17 +402,15 @@ function AxisNumbers({ grid, current, color }: { grid: GridProposal; current?: n
   )
 }
 
-export function GridOverlay({ mode, row = 1, column = 1, offset = MIDDLE_OFFSET, rowMode = 'band', colors = DEFAULT_COLORS, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, ...grid }: GridOverlayProps) {
+export function GridOverlay({ mode, row = 1, column = 1, offset = MIDDLE_OFFSET, columnHidden = false, rowMode = 'band', colors = DEFAULT_COLORS, onCorner, lines, marks, showRuns = false, numbered = false, label, onColumn, lineAxis = 'column', line = 0, onLine, proposal, markOpacity, ...grid }: GridOverlayProps) {
   const { box } = grid
+  // Les cases proposées s'affichent comme elles seront une fois validées : dans la couleur choisie (retour QA).
+  const shownMarks = proposal ? paintMarks(marks, proposal.cells, proposal.color) : marks
+  const proposed = new Set(proposal?.cells)
   return (
     <div className="grid-overlay" data-mode={mode}>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-        {mode === 'track' || mode === 'paint' ? (
-          <>
-            {marks && <MarkCells grid={grid} marks={marks} />}
-            {proposal && <ProposalCells grid={grid} cells={proposal} />}
-          </>
-        ) : null}
+        {(mode === 'track' || mode === 'paint') && shownMarks && <MarkCells grid={grid} marks={shownMarks} proposed={proposed} opacity={markOpacity} />}
         {mode === 'track' ? null : (
           <>
             <g className="grid-lines">
@@ -424,11 +425,11 @@ export function GridOverlay({ mode, row = 1, column = 1, offset = MIDDLE_OFFSET,
         <>
           {/* Les marqueurs sont translucides et posés autour ou à côté des cases : rien n'est caché, les gribouillis (au-dessus) gardent leur couleur. */}
           <RowMarker grid={grid} row={row} mode={rowMode} colors={colors} />
-          <ColumnCursor grid={grid} column={column} offset={offset} color={colors.column} onColumn={onColumn} />
+          {!columnHidden && <ColumnCursor grid={grid} column={column} offset={offset} color={colors.column} onColumn={onColumn} />}
         </>
       )}
-      {(mode === 'track' || mode === 'paint') && showRuns && marks && <RunNumbers grid={grid} marks={marks} />}
-      {(mode === 'track' || mode === 'paint') && numbered && <AxisNumbers grid={grid} current={mode === 'track' ? column : undefined} color={colors.column} />}
+      {(mode === 'track' || mode === 'paint') && showRuns && shownMarks && <RunNumbers grid={grid} marks={shownMarks} />}
+      {(mode === 'track' || mode === 'paint') && numbered && <AxisNumbers grid={grid} current={mode === 'track' && !columnHidden ? column : undefined} color={colors.column} />}
       {mode === 'other' && label && (
         <span className="grid-name" style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%` }}>
           {label}

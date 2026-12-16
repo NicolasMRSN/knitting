@@ -365,7 +365,7 @@ export function NotesPane({
           )}
         </div>
       )}
-      {size !== 'min' && gridUsable && gridSetup !== null && <GridBar setup={gridSetup} api={grids.setup} tracking={null} />}
+      {size !== 'min' && gridUsable && gridSetup !== null && <GridBar setup={gridSetup} api={grids.setup} />}
       {sheet?.kind === 'new' && (
         <ClipSheet suggestedName={nextClipName(clips.clips)} onSave={(name) => void saveCapture(name)} onClose={() => setSheet(null)} />
       )}

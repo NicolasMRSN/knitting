@@ -2,8 +2,7 @@ import { lastStroke } from '../../domain/documents'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cellAt, columnBand, cursorAt, gridRegion, gridRow, inRegion, rowBand, type PageGrid } from '../../domain/pagegrid'
 import type { MarkerColors, RowMarkerMode } from '../../domain/projects'
-import { ColumnBar } from './GridBar'
-import { GridOverlay } from './GridOverlay'
+import { GridOverlay, type CellProposal } from './GridOverlay'
 import { PageView, type PageViewHandle } from './PageView'
 import { DEFAULT_INK, InkBar, type InkSettings } from './InkBar'
 import type { PdfDocumentHandle } from './pdfEngine'
@@ -19,6 +18,8 @@ interface GridZoneProps {
   readonly stitch: number
   /** Place du trait dans sa colonne (0 à 1) ; marqueur de rang et couleurs choisis. */
   readonly offset?: number | undefined
+  /** Marqueur de colonne masqué : ni trait ni poignée, et toucher la grille ne la déplace pas. */
+  readonly columnHidden?: boolean
   readonly rowMode?: RowMarkerMode
   readonly colors?: MarkerColors
   /** Les suites de plus de 3 cases colorées portent leur nombre. */
@@ -28,16 +29,18 @@ interface GridZoneProps {
   readonly ink?: PatternInk
   /** Présent en coloriage : toucher une case la colore (au lieu de déplacer la colonne). */
   readonly onCell?: (row: number, column: number) => void
-  /** Cases proposées par la reconnaissance des cases semblables : surlignées en attendant d'être validées. */
-  readonly proposal?: readonly string[]
+  /** Cases proposées par la reconnaissance des cases semblables, dans la couleur choisie, en attendant d'être validées. */
+  readonly proposal?: CellProposal
+  /** Opacité des cases de chaque couleur, en pourcentage. */
+  readonly markOpacity?: Readonly<Record<string, number>> | undefined
 }
 
 /**
  * Le conteneur de grille, comme celui de la grille d'exemple (CLAUDE.md règle 9) : la zone du PDF où se
  * trouve la grille suivie, dans un conteneur zoomable, avec le rang surligné, la colonne marquée et les
- * cases colorées. La barre ▶ ◀ garde la colonne à portée ; toucher une case place la colonne dessus.
+ * cases colorées. Toucher une case place la colonne dessus ; les flèches ▶ ◀ sont dans la rangée de rang, juste dessous.
  */
-export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRuns, onStitch, onCell, ink, proposal }: GridZoneProps) {
+export function GridZone({ handle, grid, stitch, offset, columnHidden = false, rowMode, colors, showRuns, onStitch, onCell, ink, proposal, markOpacity }: GridZoneProps) {
   const { box, marks } = grid
   // Même identité tant que le cadre ne bouge pas : la page n'est pas redessinée à chaque rang.
   const region = useMemo(() => gridRegion(box), [box])
@@ -54,7 +57,7 @@ export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRun
   const shownRow = gridRow(grid)
   const column = columnBand(grid, stitch)
   const band = rowBand(grid, shownRow)
-  const targetX = (column.left + column.right) / 2
+  const targetX = columnHidden ? undefined : (column.left + column.right) / 2
   const targetY = (band.top + band.bottom) / 2
   useEffect(() => {
     viewRef.current?.reveal({ x: targetX, y: targetY })
@@ -69,6 +72,7 @@ export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRun
     const cell = cellAt(grid, point.x, point.y)
     if (!cell) return
     if (onCell) return onCell(cell.row, cell.column)
+    if (columnHidden) return
     const place = cursorAt(grid, point.x)
     onStitch(place.column, place.offset)
   }
@@ -97,14 +101,16 @@ export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRun
           {...(drawing ? {} : { onTap: handleTap })}
           overlay={
             onCell ? (
-              <GridOverlay {...local} mode="paint" marks={marks} showRuns={showRuns} numbered {...(proposal ? { proposal } : {})} />
+              <GridOverlay {...local} mode="paint" marks={marks} markOpacity={markOpacity}showRuns={showRuns} numbered {...(proposal ? { proposal } : {})} />
             ) : (
               <GridOverlay
                 {...local}
                 mode="track"
                 row={shownRow}
                 column={stitch}
+                columnHidden={columnHidden}
                 marks={marks}
+                markOpacity={markOpacity}
                 showRuns={showRuns}
                 numbered
                 {...(offset === undefined ? {} : { offset })}
@@ -121,7 +127,7 @@ export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRun
           </button>
         )}
       </div>
-      {drawing && ink ? (
+      {drawing && ink && (
         <InkBar
           settings={inkSettings}
           canUndo={lastStroke(strokes, grid.page) !== undefined}
@@ -131,8 +137,6 @@ export function GridZone({ handle, grid, stitch, offset,rowMode, colors, showRun
           onClear={() => void ink.clearPage(grid.page)}
           onDone={() => setDrawing(false)}
         />
-      ) : (
-        !onCell && <ColumnBar tracking={{ column: stitch, columns: grid.columns, onColumn: onStitch }} />
       )}
     </section>
   )

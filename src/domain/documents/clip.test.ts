@@ -184,6 +184,12 @@ describe('panToInclude', () => {
     expect(0.5 * 800 * 2 + view.y).toBe(200 - 20)
   })
 
+  it('sans abscisse (colonne masquée) : ne suit que la hauteur, sans glisser de côté', () => {
+    const view = panToInclude(full, zoomed, FULL_PAGE, PAGE, { y: 0.5 }, 20)
+    expect(view.x).toBe(zoomed.x)
+    expect(0.5 * 800 * 2 + view.y).toBe(200 - 20)
+  })
+
   it('revient en arrière quand le point est du côté de l’origine', () => {
     const view = panToInclude(full, { scale: 2, x: -600, y: -600 }, FULL_PAGE, PAGE, { x: 0.1, y: 0.1 }, 20)
     expect(0.1 * 600 * 2 + view.x).toBe(20)

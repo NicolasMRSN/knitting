@@ -28,6 +28,10 @@ export interface Project {
   readonly rowMode: RowMarkerMode
   /** Couleurs choisies pour les marqueurs ; absent : celles de départ (`markerStyleOf`). */
   readonly markerStyle?: MarkerStyle
+  /** Grilles du PDF : opacité (en pourcentage) des cases de chaque couleur « #rrggbb » ; couleur absente : opaque. */
+  readonly markOpacity?: Readonly<Record<string, number>>
+  /** `true` : le marqueur de colonne est masqué (grille de démonstration et grilles du PDF). Absent = affiché. */
+  readonly columnHidden?: boolean
   /** `false` pour un patron écrit, sans grille. Absent (projets antérieurs) = avec grille : voir `showsChart`. */
   readonly hasChart?: boolean
   /** Sections d'un patron écrit ; absent ou vide = un seul bloc de rangs. */
@@ -43,7 +47,7 @@ export interface Project {
 }
 
 export type ProjectPatch = Partial<
-  Pick<Project, 'name' | 'tracker' | 'markers' | 'overrides' | 'showRunCounts' | 'rowMode'>
+  Pick<Project, 'name' | 'tracker' | 'markers' | 'overrides' | 'showRunCounts' | 'rowMode' | 'columnHidden'>
 >
 
 export interface MergeResult {

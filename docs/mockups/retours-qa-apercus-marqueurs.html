@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette — Rang suivant sous la grille, marqueurs magiques, colonne masquée</title>
+<style>
+:root { --bg: #faf6f0; --surface: #fff; --ink: #26222b; --line: #e3dcd2; --primary: #2f5d62; --accent: #d9663f; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+main { max-width: 390px; margin: 0 auto; padding: 8px; display: grid; gap: 7px; }
+[hidden] { display: none !important; }
+details.intro { font-size: .82rem; padding: 8px 10px; border: 1px dashed var(--primary); border-radius: 12px; background: #fff; }
+details.intro summary { font-weight: 700; min-height: 28px; cursor: pointer; }
+details.intro ol { margin: 6px 0; padding-left: 18px; display: grid; gap: 5px; }
+button, input { font: inherit; color: var(--ink); }
+button { min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; cursor: pointer; }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.danger { color: #9b2a10; border-color: #e7b4a5; }
+button:disabled { opacity: .4; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.seg button[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.head { display: flex; align-items: center; gap: 6px; }
+.head h1 { margin: 0 auto 0 0; font-size: 1.6rem; }
+.head button { font-size: .85rem; padding: 0 10px; }
+.head button[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; }
+.strip { display: flex; gap: 6px; align-items: center; }
+.strip .docs { font-size: .78rem; padding: 0 8px; white-space: nowrap; }
+.thumbs { display: flex; gap: 4px; }
+.thumbs button { width: 40px; min-width: 40px; font-size: .75rem; }
+.thumbs button[aria-current] { border: 3px solid #d02b3c; }
+.chips { display: flex; gap: 6px; }
+.chips button { min-height: 38px; border-radius: 99px; font-size: .8rem; padding: 0 12px; }
+.chips button[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; }
+.gridbox { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.gridbox svg { display: block; width: 100%; cursor: pointer; }
+.actions { display: flex; gap: 6px; }
+.actions button { min-height: 60px; font-size: 1.1rem; }
+.actions .prev { width: 50px; }
+.actions .next { flex: 1; line-height: 1.2; padding: 0 4px; }
+.next small { display: block; font-size: .7rem; font-weight: 600; opacity: .92; }
+.actions .col { width: 44px; font-size: .9rem; }
+.notes { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.notes-head { display: flex; gap: 6px; padding: 6px 8px 0; background: #f6f1e9; font-size: .75rem; font-weight: 700; color: #6b6458; align-items: center; }
+.notes-head span.tab { padding: 8px 14px; background: #fff; border-radius: 10px 10px 0 0; border-top: 3px solid var(--primary); color: var(--ink); }
+.notes-body { height: 120px; display: grid; place-items: center; color: #8b8478; font-size: .8rem; }
+.counters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tile { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: .75rem; font-weight: 600; color: #5b5466; }
+.tile b { font-size: 1.35rem; color: var(--ink); }
+.panel { display: grid; gap: 9px; padding: 10px; border: 2px solid var(--primary); border-radius: 12px; background: #fff; font-size: .82rem; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; }
+.panel p { margin: 0; color: #5b5466; }
+.swatches { display: flex; flex-wrap: wrap; gap: 9px; padding: 3px; }
+.swatch { width: 40px; height: 40px; min-height: 40px; min-width: 40px; border-radius: 50%; border: 1px solid rgba(0,0,0,.3); padding: 0; }
+.swatch[aria-pressed='true'] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.opacity { display: grid; grid-template-columns: 44px 1fr 44px; gap: 8px; align-items: center; }
+.opacity label { grid-column: 1 / -1; font-weight: 700; }
+.opacity input { width: 100%; height: 44px; accent-color: var(--primary); }
+.overlay { position: fixed; inset: 0; background: rgba(38,34,43,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 5; }
+.sheet { width: 100%; max-width: 400px; max-height: 88vh; overflow-y: auto; padding: 14px; border-radius: 18px 18px 0 0; background: var(--bg); display: grid; gap: 10px; }
+.sheet h2 { margin: 0; font-size: 1rem; }
+.sheet h3 { margin: 4px 0 0; font-size: .85rem; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <details class="intro" open>
+    <summary>Maquette validée — 4 points (tout est cliquable)</summary>
+    <ol>
+      <li><b>Rang suivant sous la grille</b> : il remplace « Colonne 3 / 8 », encadré des flèches ◀ ▶ qui déplacent la colonne.</li>
+      <li><b>Cases sélectionnées</b> : toucher « 🪄 », une case jetée (○), puis « Reconnaître les cases semblables » : elles prennent tout de suite la couleur choisie, sans contour.</li>
+      <li><b>Opacité</b> : dans « 🪄 », un réglage par couleur.</li>
+      <li><b>Masquer la colonne</b> : « 🎨 Marqueurs » → « Masqué ».</li>
+    </ol>
+  </details>
+
+  <div class="head">
+    <h1 id="rowTitle"></h1>
+    <button type="button" id="magicButton" aria-label="Marqueurs magiques" aria-pressed="false">🪄</button>
+    <button type="button" id="markersButton">🎨 Marqueurs</button>
+    <button type="button" aria-label="Modifier le projet">✎</button>
+    <button type="button" aria-label="Mes projets">☰</button>
+  </div>
+  <div class="strip" id="strip">
+    <button type="button" class="docs">📘 patron ▾</button>
+    <div class="thumbs"><button type="button" aria-current="page">1</button><button type="button">2</button><button type="button">3</button></div>
+  </div>
+  <div class="chips" id="chips"><button type="button" aria-pressed="true">Devant · suivie</button><button type="button">Manche</button><button type="button">＋ Grille</button></div>
+  <div class="gridbox"><svg id="grid" viewBox="0 0 370 232" role="img" aria-label="Grille suivie"></svg></div>
+
+  <div class="actions" id="actions">
+    <button type="button" class="col" id="colRight" aria-label="Colonne précédente (vers la droite)">▶</button>
+    <button type="button" class="prev" id="prev" aria-label="Rang précédent">−</button>
+    <button type="button" class="next primary" id="next">Rang suivant ＋<small id="sub"></small></button>
+    <button type="button" class="col" id="colLeft" aria-label="Colonne suivante (vers la gauche)">◀</button>
+  </div>
+
+  <section class="panel" id="panel" aria-label="Marqueurs magiques" hidden>
+    <div class="panel-head"><strong>🪄 Marqueurs magiques</strong><button type="button" id="done">Terminer</button></div>
+    <div class="swatches" id="colors" role="group" aria-label="Couleurs"></div>
+    <div class="opacity">
+      <label for="alpha" id="alphaLabel"></label>
+      <button type="button" id="alphaLess" aria-label="Moins opaque">−</button>
+      <input type="range" id="alpha" min="20" max="100" step="10">
+      <button type="button" id="alphaMore" aria-label="Plus opaque">＋</button>
+    </div>
+    <p id="hint" role="status"></p>
+    <button type="button" class="primary" id="find">🪄 Reconnaître les cases semblables</button>
+    <div class="seg" id="confirm" hidden>
+      <button type="button" id="cancel">Annuler</button>
+      <button type="button" class="primary" id="apply"></button>
+    </div>
+    <button type="button" class="danger" id="clear"></button>
+  </section>
+
+  <div class="notes" id="notes">
+    <div class="notes-head">PDF <span class="tab">patron</span><span>suite</span></div>
+    <div class="notes-head">NOTES <span class="tab">📄 Page 1</span></div>
+    <div class="notes-body">Aperçu du bas</div>
+  </div>
+  <div class="counters" id="counters">
+    <div class="tile">Aug. droite <b>2</b></div>
+    <div class="tile">Aug. gauche <b>2</b></div>
+  </div>
+</main>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Marqueurs">
+    <div class="sheet-head"><h2>Marqueurs</h2><button type="button" id="close" aria-label="Fermer">✕</button></div>
+    <h3>Marqueur de rang</h3>
+    <div class="seg" role="group" aria-label="Marqueur de rang">
+      <button type="button" data-row="band">Surligné</button>
+      <button type="button" data-row="inverted">Inversé</button>
+      <button type="button" data-row="off">Masqué</button>
+    </div>
+    <h3>Marqueur de colonne</h3>
+    <div class="seg" role="group" aria-label="Marqueur de colonne">
+      <button type="button" data-column="shown">Affiché</button>
+      <button type="button" data-column="hidden">Masqué</button>
+    </div>
+    <div id="columnColors">
+      <h3>Couleur de la colonne</h3>
+      <div class="swatches" id="columnSwatches" role="group" aria-label="Couleur de la colonne"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLUMNS = 8, ROWS = 6, CELL = 36, LEFT = 40, TOP = 20
+const PALETTE = [['#d9663f', 'Orange'], ['#2f5d62', 'Sapin'], ['#7846a0', 'Violet'], ['#f2b705', 'Jaune'], ['#3a78c2', 'Bleu']]
+const nameOf = (color) => PALETTE.find(([c]) => c === color)[1].toLowerCase()
+// « rang,colonne » : o = jeté, / et \ = diminutions, • = envers.
+const SYMBOLS = { '1,2': 'o', '1,6': 'o', '2,3': '/', '2,5': '\\', '3,2': 'o', '3,4': '•', '3,6': 'o', '4,3': '\\', '4,5': '/', '5,2': 'o', '5,6': 'o', '6,4': '•' }
+const state = {
+  row: 3, done: 2, column: 3, arrows: true, rowMode: 'band', showColumn: true, columnColor: '#d9663f',
+  magic: false, color: '#7846a0', marks: { '6,8': '#f2b705', '6,1': '#f2b705' }, alpha: { '#7846a0': 100, '#f2b705': 100 },
+  picked: null, proposal: null,
+}
+const $ = (id) => document.getElementById(id)
+const gridRow = () => ((state.done % ROWS) + 1)
+const alphaOf = (color) => (state.alpha[color] ?? 100) / 100
+const x = (column) => LEFT + (COLUMNS - column) * CELL
+const y = (row) => TOP + (ROWS - row) * CELL
+
+function symbol(kind, cx, cy) {
+  if (kind === 'o') return `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="#1f1a24" stroke-width="2.4"/>`
+  if (kind === '•') return `<circle cx="${cx}" cy="${cy}" r="5" fill="#1f1a24"/>`
+  const d = kind === '/' ? `M${cx - 10} ${cy + 10}L${cx + 10} ${cy - 10}` : `M${cx - 10} ${cy - 10}L${cx + 10} ${cy + 10}`
+  return `<path d="${d}" stroke="#1f1a24" stroke-width="2.4" fill="none"/>`
+}
+
+function drawGrid() {
+  const rect = (key, color, extra = '') => {
+    const [row, column] = key.split(',').map(Number)
+    return `<rect x="${x(column)}" y="${y(row)}" width="${CELL}" height="${CELL}" fill="${color}" fill-opacity="${alphaOf(color)}" ${extra}/>`
+  }
+  const inCase = { ...state.marks, ...Object.fromEntries((state.proposal ?? []).map((k) => [k, state.color])) }
+  // D'abord l'image du PDF (symboles), puis la couleur par-dessus : à 100 % elle cache le symbole, en dessous il transparaît.
+  let svg = ''
+  for (const [key, kind] of Object.entries(SYMBOLS)) {
+    const [row, column] = key.split(',').map(Number)
+    svg += symbol(kind, x(column) + CELL / 2, y(row) + CELL / 2)
+  }
+  for (const [key, color] of Object.entries(state.marks)) svg += rect(key, color)
+  for (const key of state.proposal ?? []) if (!state.marks[key]) svg += rect(key, inCase[key])
+  for (let i = 0; i <= COLUMNS; i++) svg += `<path d="M${LEFT + i * CELL} ${TOP}V${TOP + ROWS * CELL}" stroke="#555" stroke-width="1"/>`
+  for (let j = 0; j <= ROWS; j++) svg += `<path d="M${LEFT} ${TOP + j * CELL}H${LEFT + COLUMNS * CELL}" stroke="#555" stroke-width="1"/>`
+  for (let n = 1; n <= ROWS; n++) svg += `<text x="${LEFT - 14}" y="${y(n) + CELL / 2 + 4}" font-size="12" font-weight="700" text-anchor="middle" fill="#3b3645">${n}</text>`
+  for (let n = 1; n <= COLUMNS; n++) {
+    const current = !state.magic && state.showColumn && n === state.column
+    if (current) svg += `<circle cx="${x(n) + CELL / 2}" cy="${TOP - 10}" r="9" fill="${state.columnColor}"/>`
+    svg += `<text x="${x(n) + CELL / 2}" y="${TOP - 6}" font-size="12" font-weight="700" text-anchor="middle" fill="${current ? '#fff' : '#3b3645'}">${n}</text>`
+  }
+  if (!state.magic) {
+    const band = y(gridRow())
+    if (state.rowMode === 'band') svg += `<rect x="${LEFT}" y="${band}" width="${COLUMNS * CELL}" height="${CELL}" fill="rgba(242,183,5,.3)" stroke="#f2b705" stroke-width="2"/>`
+    if (state.rowMode === 'inverted') svg += `<path fill="rgba(120,70,160,.4)" fill-rule="evenodd" d="M${LEFT} ${TOP}h${COLUMNS * CELL}v${ROWS * CELL}h${-COLUMNS * CELL}Z M${LEFT} ${band}h${COLUMNS * CELL}v${CELL}h${-COLUMNS * CELL}Z"/>`
+    if (state.showColumn) {
+      const line = x(state.column) + CELL / 2
+      svg += `<path d="M${line} ${TOP}V${TOP + ROWS * CELL}" stroke="${state.columnColor}" stroke-width="3"/><circle cx="${line}" cy="${TOP + ROWS * CELL}" r="9" fill="${state.columnColor}" stroke="#fff" stroke-width="3"/>`
+    }
+  }
+  $('grid').innerHTML = svg
+}
+
+function swatches(holder, current, choose) {
+  holder.innerHTML = ''
+  for (const [color, name] of PALETTE) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'swatch'
+    button.style.background = color
+    button.setAttribute('aria-label', name)
+    button.setAttribute('aria-pressed', String(color === current))
+    button.onclick = () => choose(color)
+    holder.append(button)
+  }
+}
+
+function render() {
+  $('rowTitle').textContent = `Rang ${state.row}`
+  $('sub').textContent = `Devant : rang ${gridRow()} / ${ROWS} · ${state.done} tricoté${state.done > 1 ? 's' : ''}`
+  $('prev').disabled = state.row <= 1
+  const arrows = state.arrows && state.showColumn
+  $('colLeft').hidden = $('colRight').hidden = !arrows
+  $('colRight').disabled = state.column <= 1
+  $('colLeft').disabled = state.column >= COLUMNS
+  for (const id of ['actions', 'notes', 'counters', 'strip', 'chips']) $(id).hidden = state.magic
+  $('panel').hidden = !state.magic
+  $('magicButton').setAttribute('aria-pressed', String(state.magic))
+  const percent = state.alpha[state.color] ?? 100
+  $('alpha').value = percent
+  $('alphaLabel').textContent = `Opacité du marqueur ${nameOf(state.color)} : ${percent} %`
+  $('find').hidden = !state.picked || state.proposal !== null
+  $('confirm').hidden = state.proposal === null
+  $('apply').textContent = `Colorier en ${nameOf(state.color)}`
+  $('hint').textContent = state.proposal
+    ? `${state.proposal.length} cases trouvées. Touchez une case pour l’ajouter ou la retirer.`
+    : 'Touchez une case pour la colorer, retouchez-la pour l’enlever.'
+  $('clear').textContent = `Tout effacer (${nameOf(state.color)})`
+  $('clear').disabled = !Object.values(state.marks).includes(state.color)
+  swatches($('colors'), state.color, (color) => { state.color = color; render() })
+  swatches($('columnSwatches'), state.columnColor, (color) => { state.columnColor = color; render() })
+  $('columnColors').hidden = !state.showColumn
+  for (const b of document.querySelectorAll('[data-row]')) b.setAttribute('aria-pressed', String(b.dataset.row === state.rowMode))
+  for (const b of document.querySelectorAll('[data-column]')) b.setAttribute('aria-pressed', String((b.dataset.column === 'shown') === state.showColumn))
+  for (const b of document.querySelectorAll('[data-arrows]')) b.setAttribute('aria-pressed', String((b.dataset.arrows === '1') === state.arrows))
+  drawGrid()
+}
+
+const setAlpha = (value) => { state.alpha[state.color] = Math.min(100, Math.max(20, value)); render() }
+
+$('grid').onclick = (event) => {
+  const box = $('grid').getBoundingClientRect()
+  const scale = 370 / box.width
+  const column = COLUMNS - Math.floor(((event.clientX - box.left) * scale - LEFT) / CELL)
+  const row = ROWS - Math.floor(((event.clientY - box.top) * scale - TOP) / CELL)
+  if (column < 1 || column > COLUMNS || row < 1 || row > ROWS) return
+  const key = `${row},${column}`
+  if (!state.magic) {
+    if (state.showColumn) state.column = column
+  } else if (state.proposal) {
+    state.proposal = state.proposal.includes(key) ? state.proposal.filter((k) => k !== key) : [...state.proposal, key]
+  } else if (state.marks[key] === state.color) {
+    delete state.marks[key]
+    state.picked = null
+  } else {
+    state.marks[key] = state.color
+    state.picked = key
+  }
+  render()
+}
+$('next').onclick = () => { state.row++; state.done++; render() }
+$('prev').onclick = () => { state.row--; state.done = Math.max(0, state.done - 1); render() }
+$('colRight').onclick = () => { state.column--; render() }
+$('colLeft').onclick = () => { state.column++; render() }
+$('magicButton').onclick = () => { state.magic = !state.magic; state.proposal = state.picked = null; render() }
+$('done').onclick = () => { state.magic = false; state.proposal = state.picked = null; render() }
+$('find').onclick = () => {
+  const kind = SYMBOLS[state.picked]
+  state.proposal = Object.keys(SYMBOLS).filter((k) => SYMBOLS[k] === kind && k !== state.picked)
+  render()
+}
+$('cancel').onclick = () => { state.proposal = null; render() }
+$('apply').onclick = () => { for (const k of state.proposal) state.marks[k] = state.color; state.proposal = state.picked = null; render() }
+$('clear').onclick = () => { for (const [k, c] of Object.entries(state.marks)) if (c === state.color) delete state.marks[k]; state.picked = null; render() }
+$('alpha').oninput = () => setAlpha(Number($('alpha').value))
+$('alphaLess').onclick = () => setAlpha((state.alpha[state.color] ?? 100) - 10)
+$('alphaMore').onclick = () => setAlpha((state.alpha[state.color] ?? 100) + 10)
+$('markersButton').onclick = () => { $('overlay').hidden = false }
+$('close').onclick = () => { $('overlay').hidden = true }
+for (const b of document.querySelectorAll('[data-row]')) b.onclick = () => { state.rowMode = b.dataset.row; render() }
+for (const b of document.querySelectorAll('[data-column]')) b.onclick = () => { state.showColumn = b.dataset.column === 'shown'; render() }
+for (const b of document.querySelectorAll('[data-arrows]')) b.onclick = () => { state.arrows = b.dataset.arrows === '1'; render() }
+render()
+</script>
+</body>
+</html>

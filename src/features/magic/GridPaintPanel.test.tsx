@@ -10,10 +10,10 @@ const [orange, green] = MARK_COLORS
 const talon = { id: 'g1', name: 'Talon' }
 const pied = { id: 'g2', name: 'Pied' }
 
-function setup(props: { color?: string; marks?: Record<string, string>; showRuns?: boolean; grids?: readonly { id: string; name: string }[]; gridId?: string } = {}) {
-  const callbacks = { onGrid: vi.fn(), onColor: vi.fn(), onToggleRuns: vi.fn(), onClear: vi.fn(), onClose: vi.fn() }
+function setup(props: { color?: string; marks?: Record<string, string>; showRuns?: boolean; grids?: readonly { id: string; name: string }[]; gridId?: string; opacity?: number } = {}) {
+  const callbacks = { onOpacity: vi.fn(), onGrid: vi.fn(), onColor: vi.fn(),onToggleRuns: vi.fn(), onClear: vi.fn(), onClose: vi.fn() }
   const user = userEvent.setup()
-  render(<GridPaintPanel grids={props.grids ?? [talon]} gridId={props.gridId ?? 'g1'} color={props.color ?? orange} marks={props.marks} showRuns={props.showRuns ?? true} {...callbacks} />)
+  render(<GridPaintPanel grids={props.grids ?? [talon]} gridId={props.gridId ?? 'g1'} color={props.color ?? orange} marks={props.marks} showRuns={props.showRuns ?? true} opacity={props.opacity ?? 100} {...callbacks} />)
   return { user, ...callbacks }
 }
 
@@ -67,6 +67,25 @@ describe('<GridPaintPanel />', () => {
     expect(screen.getByRole('status')).toHaveTextContent('2 cases')
     await user.click(clear)
     expect(onClear).toHaveBeenCalledWith(orange)
+  })
+
+  it('règle l’opacité de la couleur choisie, au bouton comme au curseur (retour QA)', async () => {
+    const { user, onOpacity } = setup({ color: green as string, opacity: 50 })
+    expect(screen.getByText('Opacité du marqueur vert sapin : 50 %')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Moins opaque' }))
+    expect(onOpacity).toHaveBeenLastCalledWith(40)
+    await user.click(screen.getByRole('button', { name: 'Plus opaque' }))
+    expect(onOpacity).toHaveBeenLastCalledWith(60)
+    fireEvent.change(screen.getByRole('slider', { name: /Opacité/ }), { target: { value: '80' } })
+    expect(onOpacity).toHaveBeenLastCalledWith(80)
+  })
+
+  it.each([
+    [20, 'Moins opaque'],
+    [100, 'Plus opaque'],
+  ])('à %i %%, ne va pas plus loin', (opacity, name) => {
+    setup({ opacity })
+    expect(screen.getByRole('button', { name })).toBeDisabled()
   })
 
   it('n’efface rien quand la couleur n’est pas utilisée', () => {
@@ -141,6 +160,27 @@ describe('<GridPaintPanel /> : couleur au choix (retour QA du 12 déc.)', () => 
 })
 
 describe('<GridPaintPanel /> : cases semblables', () => {
+  it('n’efface pas pendant une proposition : elle masquerait ce qui vient d’être effacé', () => {
+    render(
+      <GridPaintPanel
+        grids={[talon]}
+        gridId="g1"
+        color={orange as string}
+        marks={{ '1,1': orange as string }}
+        showRuns
+        opacity={100}
+        onOpacity={vi.fn()}
+        onGrid={vi.fn()}
+        onColor={vi.fn()}
+        onToggleRuns={vi.fn()}
+        onClear={vi.fn()}
+        onClose={vi.fn()}
+        similar={{ picked: '1,1', state: { phase: 'proposal', cells: ['1,1', '2,2'], tolerance: 0.5 }, onFind: vi.fn(), onTolerance: vi.fn(), onApply: vi.fn(), onCancel: vi.fn() }}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Tout effacer (Orange)' })).toBeDisabled()
+  })
+
   function similar(state: SimilarState, picked: string | null) {
     const actions = { onFind: vi.fn(), onTolerance: vi.fn(), onApply: vi.fn(), onCancel: vi.fn() }
     const user = userEvent.setup()
@@ -151,6 +191,8 @@ describe('<GridPaintPanel /> : cases semblables', () => {
         color={orange}
         marks={undefined}
         showRuns
+        opacity={100}
+        onOpacity={vi.fn()}
         onGrid={vi.fn()}
         onColor={vi.fn()}
         onToggleRuns={vi.fn()}

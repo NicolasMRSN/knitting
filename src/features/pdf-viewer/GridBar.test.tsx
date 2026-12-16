@@ -7,16 +7,16 @@ import type { GridSetup, GridSetupApi } from './useGridSetup'
 
 const proposal = { box: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.6 }, columns: 10, rows: 8 }
 
-function setup(state: GridSetup | null, tracking: { column: number; columns: number; onColumn: (column: number) => void } | null = null) {
+function setup(state: GridSetup | null) {
   const api = { cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), selectLine: vi.fn(), addLine: vi.fn(), removeLine: vi.fn(), save: vi.fn(), remove: vi.fn(), setCorrecting: vi.fn() } satisfies Partial<GridSetupApi>
   const user = userEvent.setup()
-  render(<GridBar setup={state} api={api} tracking={tracking} />)
+  render(<GridBar setup={state} api={api} />)
   return { user, api }
 }
 
 describe('<GridBar />', () => {
-  it('ne montre rien quand il n’y a ni ajout ni grille à suivre', () => {
-    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), selectLine: vi.fn(), addLine: vi.fn(), removeLine: vi.fn(), save: vi.fn(), remove: vi.fn(), setCorrecting: vi.fn() }} tracking={null} />)
+  it('ne montre rien hors de l’ajout ou du réglage d’une grille', () => {
+    const { container } = render(<GridBar setup={null} api={{ cancel: vi.fn(), detectGrid: vi.fn(), setCounts: vi.fn(), selectLine: vi.fn(), addLine: vi.fn(), removeLine: vi.fn(), save: vi.fn(), remove: vi.fn(), setCorrecting: vi.fn() }} />)
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -97,16 +97,6 @@ describe('<GridBar />', () => {
     expect(api.remove).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Sûr ? Retirer la grille' }))
     expect(api.remove).toHaveBeenCalledOnce()
-  })
-
-  it('en suivi : la colonne marquée, avec des boutons pour la déplacer vers la gauche ou la droite', async () => {
-    const onColumn = vi.fn()
-    const { user } = setup(null, { column: 4, columns: 10, onColumn })
-    expect(screen.getByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 4 / 10')
-    await user.click(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
-    expect(onColumn).toHaveBeenLastCalledWith(5)
-    await user.click(screen.getByRole('button', { name: 'Colonne précédente (vers la droite)' }))
-    expect(onColumn).toHaveBeenLastCalledWith(3)
   })
 
   describe('la correction d’une ligne s’ouvre à la demande (retour QA du 12 déc.)', () => {

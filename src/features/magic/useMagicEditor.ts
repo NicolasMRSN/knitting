@@ -36,6 +36,8 @@ export interface MagicEditor {
   readonly tapCell: (cell: { readonly row: number; readonly stitch: number }) => void
   readonly select: (id: string | null) => void
   readonly chooseColor: (color: string) => void
+  /** Opacité du marqueur sélectionné, en pourcentage. */
+  readonly setOpacity: (opacity: number) => void
   readonly rename: (name: string) => void
   readonly apply: () => void
   readonly toggleManual: () => void
@@ -78,6 +80,10 @@ export function useMagicEditor({ chart, markers, overrides, onChange }: UseMagic
     if (session.selectedId !== null) onChange({ markers: updateMarker(markers, session.selectedId, { name }) })
   }
 
+  const setOpacity = (opacity: number) => {
+    if (session.selectedId !== null) onChange({ markers: updateMarker(markers, session.selectedId, { opacity }) })
+  }
+
   const apply = () => {
     if (session.sample === null) return
     const name = nameDraft.trim() || symbolName(session.sample.symbolId)
@@ -108,6 +114,7 @@ export function useMagicEditor({ chart, markers, overrides, onChange }: UseMagic
     tapCell: handleTap,
     select,
     chooseColor,
+    setOpacity,
     rename,
     apply,
     toggleManual: handleToggleManual,

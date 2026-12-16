@@ -4,13 +4,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_MARKER_STYLE, type MarkerStyle, type RowMarkerMode } from '../../domain/projects'
 import { MarkerSheet } from './MarkerSheet'
 
-function setup({ mode = 'band', row = 3, style = {} }: { mode?: RowMarkerMode; row?: number; style?: Partial<MarkerStyle> } = {}) {
+function setup({ mode = 'band', row = 3, style = {}, columnHidden = false }: { mode?: RowMarkerMode; row?: number; style?: Partial<MarkerStyle>; columnHidden?: boolean } = {}) {
   const onStyle = vi.fn()
   const onMode = vi.fn()
   const onClose = vi.fn()
+  const onColumnHidden = vi.fn()
   const user = userEvent.setup()
-  render(<MarkerSheet style={{ ...DEFAULT_MARKER_STYLE, ...style }} mode={mode} row={row} onStyle={onStyle} onMode={onMode} onClose={onClose} />)
-  return { user, onStyle, onMode, onClose }
+  render(
+    <MarkerSheet style={{ ...DEFAULT_MARKER_STYLE, ...style }} mode={mode} row={row} columnHidden={columnHidden} onStyle={onStyle} onMode={onMode} onColumnHidden={onColumnHidden} onClose={onClose} />,
+  )
+  return { user, onStyle, onMode, onClose, onColumnHidden }
 }
 
 const group = (name: string) => screen.getByRole('group', { name })
@@ -21,8 +24,22 @@ describe('<MarkerSheet />', () => {
     expect(screen.getByRole('button', { name: 'Surligné' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: 'Inversé' }))
     expect(onMode).toHaveBeenLastCalledWith('inverted')
-    await user.click(screen.getByRole('button', { name: 'Masqué' }))
+    await user.click(within(group('Marqueur de rang')).getByRole('button', { name: 'Masqué' }))
     expect(onMode).toHaveBeenLastCalledWith('off')
+  })
+
+  it('affiche ou masque le marqueur de colonne (retour QA)', async () => {
+    const { user, onColumnHidden } = setup()
+    expect(within(group('Marqueur de colonne')).getByRole('button', { name: 'Affiché' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(within(group('Marqueur de colonne')).getByRole('button', { name: 'Masqué' }))
+    expect(onColumnHidden).toHaveBeenLastCalledWith(true)
+  })
+
+  it('colonne masquée : on peut la réafficher, sans choisir de couleur pour un trait qu’on ne voit pas', async () => {
+    const { user, onColumnHidden } = setup({ columnHidden: true })
+    expect(screen.queryByRole('group', { name: 'Couleur de la colonne' })).not.toBeInTheDocument()
+    await user.click(within(group('Marqueur de colonne')).getByRole('button', { name: 'Affiché' }))
+    expect(onColumnHidden).toHaveBeenLastCalledWith(false)
   })
 
   it('surligné : choisit la couleur du rang et celle de la colonne', async () => {
@@ -60,7 +77,7 @@ describe('<MarkerSheet />', () => {
 
   it('masqué : il ne reste que la couleur de la colonne', () => {
     setup({ mode: 'off' })
-    expect(screen.getAllByRole('group').map((node) => node.getAttribute('aria-label'))).toEqual(['Marqueur de rang', 'Couleur de la colonne'])
+    expect(screen.getAllByRole('group').map((node) => node.getAttribute('aria-label'))).toEqual(['Marqueur de rang', 'Marqueur de colonne', 'Couleur de la colonne'])
   })
 
   it('se ferme', async () => {

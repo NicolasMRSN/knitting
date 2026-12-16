@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import { createProject } from './project'
-import { DEFAULT_MARKER_STYLE, markerColorsOf, markerStyleOf,readableOn, setMarkerStyle, tint, veilColorOf } from './style'
+import { DEFAULT_MARKER_STYLE, markerColorsOf, markerStyleOf,readableOn, setMarkerStyle, setMarkOpacity, tint, veilColorOf } from './style'
+
+describe('opacité des cases, couleur par couleur (retour QA)', () => {
+  const project = createProject({ id: 'p1', name: 'Pull', totalRows: 48, totalStitches: 40, now: 1000 })
+
+  it('retient l’opacité d’une couleur sans toucher aux autres, et date le changement', () => {
+    const faded = setMarkOpacity(setMarkOpacity(project, '#FF6A00', 50, 2000), '#2f5d62', 80, 3000)
+    expect(faded.markOpacity).toEqual({ '#ff6a00': 50, '#2f5d62': 80 })
+    expect(faded.updatedAt).toBe(3000)
+  })
+
+  it('ne garde rien pour une couleur redevenue opaque', () => {
+    const faded = setMarkOpacity(project, '#ff6a00', 50, 2000)
+    expect(setMarkOpacity(faded, '#ff6a00', 100, 3000)).not.toHaveProperty('markOpacity')
+    expect(setMarkOpacity(setMarkOpacity(faded, '#2f5d62', 60, 2000), '#ff6a00', 100, 3000).markOpacity).toEqual({ '#2f5d62': 60 })
+  })
+
+  it('rend le même projet quand rien ne change', () => {
+    expect(setMarkOpacity(project, '#ff6a00', 100, 2000)).toBe(project)
+  })
+
+  it('refuse une couleur illisible ou une opacité hors des bornes', () => {
+    expect(() => setMarkOpacity(project, 'url(#x)', 50, 2000)).toThrow(RangeError)
+    expect(() => setMarkOpacity(project, '#ff6a00', 0, 2000)).toThrow(RangeError)
+  })
+})
 
 describe('couleurs affichées à un rang', () => {
   it('reprend rang et colonne, et le voile du moment', () => {

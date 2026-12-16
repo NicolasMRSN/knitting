@@ -23,17 +23,18 @@ interface Options {
   showRuns?: boolean
   onCell?: (row: number, column: number) => void
   ink?: PatternInk
-  proposal?: readonly string[]
+  proposal?: { cells: readonly string[]; color: string }
+  columnHidden?: boolean
   rowMode?: RowMarkerMode
   colors?: MarkerColors
 }
 
-function setup({ grid: shown = grid, stitch = 1,showRuns = true, onCell, ink, proposal, rowMode, colors }: Options = {}) {
+function setup({ grid: shown = grid, stitch = 1,showRuns = true, onCell, ink, proposal, rowMode, colors, columnHidden = false }: Options = {}) {
   const handle = fakeHandle(4)
   const onStitch = vi.fn()
   const user = userEvent.setup()
   const view = render(
-    <GridZone handle={handle} grid={shown} stitch={stitch}showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} {...(rowMode ? { rowMode } : {})} {...(colors ? { colors } : {})} />,
+    <GridZone handle={handle} grid={shown} stitch={stitch}showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} {...(rowMode ? { rowMode } : {})} {...(colors ? { colors } : {})} columnHidden={columnHidden} />,
   )
   return { user, handle, onStitch, ...view }
 }
@@ -47,10 +48,15 @@ const tapCenter = () => {
 }
 
 describe('<GridZone />', () => {
-  it('surligne les cases proposées par la reconnaissance, dans la fenêtre de la grille', async () => {
-    const { container } = setup({ onCell: vi.fn(), proposal: ['1,1', '2,2'] })
+  it('montre les cases proposées directement dans la couleur choisie, telles qu’elles seront coloriées (retour QA)', async () => {
+    const shown = createPageGrid({ ...grid, marks: { '1,1': MARK_COLORS[0] } })
+    const { container } = setup({ grid: shown, onCell: vi.fn(), proposal: { cells: ['1,1', '2,2'], color: MARK_COLORS[2] } })
     await pageShown()
-    expect(container.querySelectorAll('.grid-proposal')).toHaveLength(2)
+    const proposed = [...container.querySelectorAll('.grid-proposal')]
+    expect(proposed.map((cell) => cell.getAttribute('fill'))).toEqual([MARK_COLORS[2], MARK_COLORS[2]])
+    expect(container.querySelectorAll('.grid-mark')).toHaveLength(2)
+    // Le quadrillage est redessiné sur elles aussi : il ne disparaît jamais.
+    expect(container.querySelector('.grid-mark-lines')?.getAttribute('d')?.match(/M/g)).toHaveLength(2)
   })
 
   it('montre seulement la zone de la grille, recadrée dans la page du PDF, avec une marge pour les numéros', async () => {
@@ -104,13 +110,12 @@ describe('<GridZone />', () => {
     expect(offset).toBeLessThanOrEqual(1)
   })
 
-  it('garde la colonne à portée : barre ▶ ◀ toujours présente', async () => {
-    const { user, onStitch } = setup({ stitch: 3 })
-    expect(screen.getByRole('status', { name: 'Colonne en cours' })).toHaveTextContent('Colonne 3 / 10')
-    await user.click(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }))
-    expect(onStitch).toHaveBeenCalledWith(4)
-    await user.click(screen.getByRole('button', { name: 'Colonne précédente (vers la droite)' }))
-    expect(onStitch).toHaveBeenLastCalledWith(2)
+  it('colonne masquée : toucher une case ne déplace rien qu’on ne verrait pas', async () => {
+    const { onStitch, container } = setup({ columnHidden: true })
+    await pageShown()
+    tapCenter()
+    expect(onStitch).not.toHaveBeenCalled()
+    expect(container.querySelector('.grid-cursor')).not.toBeInTheDocument()
   })
 
   it('déplace la colonne en touchant une case', async () => {
@@ -221,12 +226,11 @@ describe('<GridZone />', () => {
   })
 
   describe('en coloriage', () => {
-    it('montre la grille à colorier, sans rang surligné ni barre de colonne : une autre grille que la suivie peut s’y colorier', async () => {
+    it('montre la grille à colorier, sans rang surligné : une autre grille que la suivie peut s’y colorier', async () => {
       const { container } = setup({ onCell: vi.fn() })
       await pageShown()
       expect(container.querySelector('.grid-overlay[data-mode="paint"]')).toBeInTheDocument()
       expect(container.querySelector('.grid-band')).not.toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'Colonne en cours' })).not.toBeInTheDocument()
     })
 
     it('ne colore rien hors de la grille : le reste du PDF n’est pas touché', async () => {
@@ -256,14 +260,12 @@ describe('<GridZone />', () => {
       expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
     })
 
-    it('le crayon remplace la barre de colonne le temps du dessin, et la rend ensuite', async () => {
+    it('le crayon ouvre les outils de dessin, et les referme', async () => {
       const { user } = setup({ ink: makeInk() })
       await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
       expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'Colonne en cours' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
       expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
-      expect(screen.getByRole('status', { name: 'Colonne en cours' })).toBeInTheDocument()
     })
 
     it('un trait tracé ici est enregistré sur la page de la grille, et ne déplace pas la colonne', async () => {

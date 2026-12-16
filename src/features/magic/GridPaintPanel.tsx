@@ -1,5 +1,6 @@
 import { MARK_COLOR_NAMES, type GridMarks } from '../../domain/pagegrid'
 import { MarkColorPicker } from './MarkColorPicker'
+import { OpacityField } from './OpacityField'
 import type { SimilarState } from './useSimilarCells'
 
 /** La reconnaissance des cases semblables : la case choisie, la recherche, la proposition à corriger puis à valider. */
@@ -23,6 +24,9 @@ interface GridPaintPanelProps {
   readonly color: string
   readonly marks: GridMarks | undefined
   readonly showRuns: boolean
+  /** Opacité des cases de la couleur qui sert, en pourcentage. */
+  readonly opacity: number
+  readonly onOpacity: (opacity: number) => void
   readonly onColor: (color: string) => void
   readonly onToggleRuns: (show: boolean) => void
   /** Efface les cases de cette couleur. */
@@ -102,7 +106,7 @@ function SimilarSection({ similar, colorName }: { similar: SimilarControls; colo
  * 🪄 sur une grille du PDF : on ne reconnaît pas les symboles (ADR-0007), les cases se colorent à la main, une
  * par une, en les touchant dans le conteneur de la grille. Le panneau garde les couleurs, le nombre des suites et « Tout effacer ».
  */
-export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, onColor, onToggleRuns, onClear, onClose, similar }: GridPaintPanelProps) {
+export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, opacity, onOpacity, onColor, onToggleRuns,onClear, onClose, similar }: GridPaintPanelProps) {
   const gridName = grids.find((candidate) => candidate.id === gridId)?.name ?? ''
   const colorName = MARK_COLOR_NAMES[color] ?? color
   const count = Object.values(marks ?? {}).filter((value) => value === color).length
@@ -124,6 +128,7 @@ export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, 
         </div>
       )}
       <MarkColorPicker color={color} marks={marks} onColor={onColor} />
+      <OpacityField name={colorName.toLowerCase()} value={opacity} onChange={onOpacity} />
       {similar?.state.phase !== 'proposal' && (
         <p role="status" className="magic-hint">
           {`${colorName} : touchez une case de « ${gridName} » pour la colorer, retouchez-la pour l’enlever.`}
@@ -135,7 +140,8 @@ export function GridPaintPanel({ grids, gridId, onGrid, color, marks, showRuns, 
         <input type="checkbox" checked={showRuns} onChange={(event) => onToggleRuns(event.target.checked)} />
         Afficher le nombre de cases sur les suites de plus de 3
       </label>
-      <button type="button" className="danger" disabled={count === 0} onClick={() => onClear(color)}>
+      {/* Pendant une proposition, ses cases de la même couleur resteraient à l'écran : effacer semblerait sans effet. */}
+      <button type="button" className="danger" disabled={count === 0 || similar?.state.phase === 'proposal'} onClick={() => onClear(color)}>
         {`Tout effacer (${colorName})`}
       </button>
     </section>

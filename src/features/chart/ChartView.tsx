@@ -54,6 +54,8 @@ interface ChartViewProps {
   readonly mode: RowMarkerMode
   /** Place du trait dans sa colonne (0 à 1) et couleurs choisies pour les marqueurs. */
   readonly offset?: number | undefined
+  /** Marqueur de colonne masqué : les numéros restent, sans poignée ni trait, et toucher la grille ne la déplace pas. */
+  readonly columnHidden?: boolean
   readonly colors?: MarkerColors
   /** `offset` absent : on change de colonne sans déplacer le trait dans la case (clavier). */
   readonly onSelectColumn: (stitch: number, offset?: number) => void
@@ -102,6 +104,7 @@ export function ChartView({
   stitch,
   mode,
   offset = MIDDLE_OFFSET,
+  columnHidden = false,
   colors = DEFAULT_COLORS,
   onSelectColumn,
   onTapCell,
@@ -227,6 +230,7 @@ export function ChartView({
       return
     }
     lastTap.current = { time: now, x: point.x, y: point.y }
+    if (columnHidden) return
     const place = cursorUnder(point.x)
     clearTimeout(tapTimer.current)
     tapTimer.current = setTimeout(() => onSelectColumn(place.column, place.offset), TAP_MS)
@@ -280,7 +284,7 @@ export function ChartView({
   for (let c = 1; c <= chart.cols; c++) {
     const x = view.x + (colLeft(geometry, c) + CELL_WIDTH / 2) * scale
     const visible = x > -LABEL_MARGIN_PX && x < viewportSize.width + LABEL_MARGIN_PX
-    if (visible && (c % colStep === 0 || c === stitch || (c === 1 && colStep <= 2))) colLabels.push({ c, x })
+    if (visible && (c % colStep === 0 || (c === stitch && !columnHidden) || (c === 1 && colStep <= 2))) colLabels.push({ c, x })
   }
   const rowLabels = []
   for (let r = 1; r <= chart.rows; r++) {
@@ -307,25 +311,34 @@ export function ChartView({
         <div className="chart-corner" />
         <div
           className="col-strip"
-          role="slider"
-          tabIndex={0}
-          aria-label="Colonne en cours"
-          aria-valuemin={1}
-          aria-valuemax={chart.cols}
-          aria-valuenow={stitch}
-          aria-valuetext={`maille ${stitch} sur ${chart.cols}`}
-          onPointerDown={handleStripDown}
-          onPointerMove={handleStripMove}
-          onKeyDown={handleStripKey}
+          {...(columnHidden
+            ? {}
+            : {
+                role: 'slider',
+                tabIndex: 0,
+                'aria-label': 'Colonne en cours',
+                'aria-valuemin': 1,
+                'aria-valuemax': chart.cols,
+                'aria-valuenow': stitch,
+                'aria-valuetext': `maille ${stitch} sur ${chart.cols}`,
+                onPointerDown: handleStripDown,
+                onPointerMove: handleStripMove,
+                onKeyDown: handleStripKey,
+              })}
         >
-          {colLabels.map(({ c, x }) => (
-            <span key={c} className={c === stitch ? 'on' : undefined} style={{ transform: `translateX(${x.toFixed(1)}px)`, ...(c === stitch ? columnPill : {}) }} aria-hidden="true">
-              {c}
-            </span>
-          ))}
-          <div className="grip" style={{ transform: `translateX(${gripX.toFixed(1)}px)`, ...columnPill }} aria-hidden="true">
-            {stitch}
-          </div>
+          {colLabels.map(({ c, x }) => {
+            const current = c === stitch && !columnHidden
+            return (
+              <span key={c} className={current ? 'on' : undefined} style={{ transform: `translateX(${x.toFixed(1)}px)`, ...(current ? columnPill : {}) }} aria-hidden="true">
+                {c}
+              </span>
+            )
+          })}
+          {!columnHidden && (
+            <div className="grip" style={{ transform: `translateX(${gripX.toFixed(1)}px)`, ...columnPill }} aria-hidden="true">
+              {stitch}
+            </div>
+          )}
         </div>
         <div className="row-labels" aria-hidden="true">
           {rowLabels.map(({ r, y }) => (
@@ -347,12 +360,12 @@ export function ChartView({
               width={chart.cols * CELL_WIDTH}
               height={chart.rows * CELL_HEIGHT}
               role="img"
-              aria-label={`Grille de ${chart.cols} colonnes et ${chart.rows} rangs. Rang ${row}, maille ${stitch}.`}
+              aria-label={`Grille de ${chart.cols} colonnes et ${chart.rows} rangs. Rang ${row}${columnHidden ? '' : `, maille ${stitch}`}.`}
             >
               <rect className="chart-paper" width="100%" height="100%" />
               <ChartCells chart={chart} markers={markers} overrides={overrides} showRunCounts={showRunCounts} lowDetail={lowDetail} />
               <GridLines geometry={geometry} />
-              <RowOverlay geometry={geometry} row={row} stitch={stitch} offset={offset} colors={colors} mode={mode} sample={sample} />
+              <RowOverlay geometry={geometry} row={row} stitch={stitch} offset={offset} columnHidden={columnHidden} colors={colors} mode={mode} sample={sample} />
             </svg>
           </div>
         </div>

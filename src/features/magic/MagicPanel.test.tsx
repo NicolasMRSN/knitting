@@ -108,6 +108,16 @@ describe('<MagicPanel />', () => {
     expect(screen.getByRole('button', { name: 'Fond' })).toBeInTheDocument()
   })
 
+  it('règle l’opacité du marqueur sélectionné (retour QA)', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    expect(screen.queryByRole('slider', { name: /Opacité/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Endroit' }))
+    expect(screen.getByText('Opacité du marqueur « Endroit » : 100 %')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Moins opaque' }))
+    expect(screen.getByText('Opacité du marqueur « Endroit » : 90 %')).toBeInTheDocument()
+  })
+
   it("corrige case par case : une case rejoint le marqueur, puis le quitte", async () => {
     const user = userEvent.setup()
     render(<Harness />)

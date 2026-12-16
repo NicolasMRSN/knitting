@@ -30,13 +30,15 @@ interface RowOverlayProps {
   readonly stitch: number
   /** Place du trait de colonne dans la case (0 à 1). */
   readonly offset: number
+  /** Marqueur de colonne masqué : ni trait ni case courante. */
+  readonly columnHidden?: boolean
   readonly colors: MarkerColors
   readonly sample?: { readonly row: number; readonly stitch: number } | null
   readonly mode: RowMarkerMode
 }
 
 /** Rang surligné (ou tout voilé sauf le rang), trait de colonne et case courante. */
-export function RowOverlay({ geometry, row, stitch, offset, colors, mode, sample = null }: RowOverlayProps) {
+export function RowOverlay({ geometry, row, stitch, offset, columnHidden = false, colors, mode, sample = null }: RowOverlayProps) {
   const { cols, rows, cellWidth, cellHeight } = geometry
   const width = cols * cellWidth
   const height = rows * cellHeight
@@ -55,8 +57,12 @@ export function RowOverlay({ geometry, row, stitch, offset, colors, mode, sample
       {mode === 'band' && (
         <rect className="row-highlight" x={0} y={rowY} width={width} height={cellHeight} style={{ fill: tint(colors.row, BAND_ALPHA), stroke: colors.row }} />
       )}
-      <line className="col-line" x1={colX + cellWidth * offset} y1={0} x2={colX + cellWidth * offset} y2={height} style={{ stroke: colors.column }} />
-      <rect className="here-cell" x={colX} y={rowY} width={cellWidth} height={cellHeight} />
+      {!columnHidden && (
+        <>
+          <line className="col-line" x1={colX + cellWidth * offset} y1={0} x2={colX + cellWidth * offset} y2={height} style={{ stroke: colors.column }} />
+          <rect className="here-cell" x={colX} y={rowY} width={cellWidth} height={cellHeight} />
+        </>
+      )}
       {sample && (
         <rect
           className="sample-cell"

@@ -8,6 +8,7 @@ import {
   type PatternDocument,
   type Stroke,
 } from '../domain/documents'
+import { MARKER_OPACITY } from '../domain/charts'
 import { createPageGrid } from '../domain/pagegrid'
 import { migrateProject, totalRowsOf, type Project } from '../domain/projects'
 import { fromBase64, toBase64 } from './base64'
@@ -138,6 +139,7 @@ const readingSchema = z.object({
 
 /** Les couleurs des marqueurs, sous la forme gardée par le domaine (affichées telles quelles en CSS). */
 const markerColor = z.string().regex(/^#[0-9a-f]{6}$/)
+const opacitySchema = z.int().min(MARKER_OPACITY.min).max(MARKER_OPACITY.max)
 const markerStyleSchema = z.object({
   rowColor: markerColor,
   columnColor: markerColor,
@@ -152,11 +154,13 @@ const projectSchema = z
     id: z.string().min(1),
     name: z.string(),
     tracker: trackerSchema,
-    markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: hexColor, symbolId: z.string() })),
+    markers: z.array(z.object({ id: z.string().min(1), name: z.string(), color: hexColor, symbolId: z.string(), opacity: opacitySchema.exactOptional() })),
+    markOpacity: z.record(markerColor, opacitySchema).exactOptional(),
     overrides: z.record(z.string(), z.string().nullable()),
     showRunCounts: z.boolean(),
     rowMode: z.enum(['band', 'inverted', 'off']),
     markerStyle: markerStyleSchema.exactOptional(),
+    columnHidden: z.boolean().exactOptional(),
     // Absents des projets enregistrés avant les patrons écrits : le projet a alors une grille.
     hasChart: z.boolean().exactOptional(),
     sections: z.array(sectionSchema).exactOptional(),

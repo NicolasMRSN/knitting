@@ -155,6 +155,16 @@ describe('updateMarker', () => {
     expect(next[1]).toEqual({ ...yarnOver, color: '#123456', name: 'Jeté' })
   })
 
+  it('règle l’opacité d’un marqueur, qui survit à un changement de couleur (retour QA)', () => {
+    const faded = updateMarker([knit, yarnOver], 'm2', { opacity: 50 })
+    expect(faded[1]).toEqual({ ...yarnOver, opacity: 50 })
+    expect(updateMarker(faded, 'm2', { color: '#123456' })[1]).toMatchObject({ color: '#123456', opacity: 50 })
+  })
+
+  it.each([10, 101, 55.5, Number.NaN])('refuse une opacité hors des bornes : %s', (opacity) => {
+    expect(() => updateMarker([knit], 'm1', { opacity })).toThrow(RangeError)
+  })
+
   it('garde le nom actuel quand le nouveau est vide', () => {
     expect(updateMarker([knit], 'm1', { name: '   ' })[0]?.name).toBe('Endroit')
   })

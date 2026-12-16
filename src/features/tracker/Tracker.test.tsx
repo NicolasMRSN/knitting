@@ -499,6 +499,30 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       expect(screen.getByRole('button', { name: 'Grille 1 · suivie' })).toHaveAttribute('aria-pressed', 'true')
     })
 
+    it('met « Rang suivant » sous la grille, encadré des flèches de colonne, avant les notes (retour QA)', async () => {
+      const { user } = await openWithPdf()
+      await addGrid(user)
+      const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      const next = screen.getByRole('button', { name: /Rang suivant/ })
+      const notes = screen.getByRole('region', { name: 'Notes et page du PDF' })
+      expect(zone.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(next.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Colonne suivante (vers la gauche)' }).parentElement).toBe(next.parentElement)
+      expect(screen.getAllByRole('button', { name: /Rang suivant/ })).toHaveLength(1)
+    })
+
+    it('masque le marqueur de colonne depuis « Marqueurs » : plus de trait ni de flèches, et le choix est retenu', async () => {
+      const { user, repository } = await openWithPdf()
+      await addGrid(user)
+      await screen.findByRole('button', { name: 'Colonne suivante (vers la gauche)' })
+      await user.click(screen.getByRole('button', { name: 'Marqueurs' }))
+      await user.click(within(screen.getByRole('group', { name: 'Marqueur de colonne' })).getByRole('button', { name: 'Masqué' }))
+      await user.click(screen.getByRole('button', { name: 'Fermer' }))
+      expect(screen.queryByRole('button', { name: 'Colonne suivante (vers la gauche)' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('slider', { name: 'Marqueur de colonne' })).not.toBeInTheDocument()
+      await waitFor(async () => expect((await repository.get('ecrit'))?.columnHidden).toBe(true))
+    })
+
     it('avance la colonne avec les boutons, et la retient', async () => {
       const { user, repository } = await openWithPdf()
       await addGrid(user)
@@ -634,6 +658,38 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
       await waitFor(async () => expect((await repository.get('ecrit'))?.pageGrids?.[0]?.name).toBe('Talon'))
       expect(screen.getByRole('region', { name: 'Grille suivie : Talon' })).toBeInTheDocument()
+    })
+
+    it('changer de PDF dans l’aperçu du bas laisse la grille du haut en place, sans la recharger (retour QA)', async () => {
+      const { user } = await openWithPdf()
+      await addGrid(user)
+      const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      const second = new File([fakePdfBytes(2)], 'suite.pdf', { type: 'application/pdf' })
+      await user.upload(screen.getByLabelText('Ajouter un PDF'), second)
+      await screen.findByRole('img', { name: /de suite/ }, { timeout: SLOW_RENDER })
+      expect(zone).toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: /^pull/ }))
+      await screen.findByRole('img', { name: /de pull/ }, { timeout: SLOW_RENDER })
+      expect(zone).toBeInTheDocument()
+    })
+
+    it('réserve la place de la grille pendant que son PDF se charge : « Rang suivant » ne saute pas sous le doigt', async () => {
+      let hold = false
+      class SlowDocuments extends MemoryDocumentRepository {
+        override data(id: string) {
+          return hold ? new Promise<never>(() => {}) : super.data(id)
+        }
+      }
+      const { user } = await openWithPdf(1, new SlowDocuments())
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await user.click(await screen.findByRole('button', { name: 'Grille 1 · suivie' }))
+      await user.click(screen.getByRole('button', { name: 'Régler le cadre' }))
+      hold = true
+      await user.click(await screen.findByRole('button', { name: 'Annuler' }))
+      const placeholder = screen.getByTestId('grid-zone-loading')
+      const next = screen.getByRole('button', { name: /Rang suivant/ })
+      expect(placeholder.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
     it('pendant le réglage d’un cadre, les documents et grilles ne se retirent pas sous ses pieds', async () => {
@@ -818,6 +874,19 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
         await waitFor(async () => expect(Object.keys((await repository.get('ecrit'))?.pageGrids?.[0]?.marks ?? {})).toHaveLength(80))
         expect(screen.queryByRole('status', { name: 'Cases trouvées' })).not.toBeInTheDocument()
         vi.mocked(renderPageImage).mockResolvedValue(null)
+      })
+
+      it('gardent leur opacité, couleur par couleur, sur la grille et après enregistrement (retour QA)', async () => {
+        const { user, repository } = await openWithPdf()
+        await addGrid(user)
+        const zone = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+        await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+        await waitFor(() => expect(within(zone).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
+        tapCenterOf(zone)
+        await waitFor(() => expect(zone.querySelector('.grid-mark')).toBeInTheDocument())
+        await user.click(screen.getByRole('button', { name: 'Moins opaque' }))
+        await waitFor(() => expect(zone.querySelector('.grid-mark')).toHaveAttribute('fill-opacity', '0.9'))
+        await waitFor(async () => expect((await repository.get('ecrit'))?.markOpacity).toEqual({ '#d9663f': 90 }))
       })
 
       it('changent de couleur, cachent les nombres et effacent une couleur, le tout enregistré', async () => {

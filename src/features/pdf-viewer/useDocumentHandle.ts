@@ -18,7 +18,7 @@ interface UseDocumentHandleOptions {
 
 /**
  * Un PDF ouvert pour lui-même, libéré dès qu'on le quitte. La fenêtre de la grille suivie s'en sert : elle reste sur le PDF
- * de sa grille, quel que soit celui qu'on regarde dans les notes (ajouter un PDF ne l'efface pas).
+ * de sa grille, quel que soit celui qu'on regarde dans les notes (en changer ou en ajouter un ne la recharge pas).
  */
 export function useDocumentHandle({ documentId, repository, engine, revision = 0 }: UseDocumentHandleOptions): DocumentHandle {
   const [loaded, setLoaded] = useState<{ readonly id: string; readonly handle: PdfDocumentHandle | null } | null>(null)

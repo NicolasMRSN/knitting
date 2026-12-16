@@ -96,7 +96,11 @@ test('règle une ligne de la grille proposée, puis reconnaît les cases semblab
   await page.getByRole('button', { name: /Reconnaître les cases semblables/ }).click()
   await expect(page.getByRole('status', { name: 'Cases trouvées' })).toContainText('cases trouvées', { timeout: 20_000 })
   await expect(page.locator('.grid-proposal').first()).toBeVisible()
+  // La proposition s'affiche dans la couleur choisie, sans rien colorer avant de valider : « Annuler » la fait disparaître.
+  await page.getByRole('button', { name: 'Annuler' }).click()
   await expect(page.locator('.grid-mark')).toHaveCount(1)
+  await page.getByRole('button', { name: /Reconnaître les cases semblables/ }).click()
+  await expect(page.locator('.grid-proposal').first()).toBeVisible({ timeout: 20_000 })
   await page.getByRole('button', { name: /Colorier en/ }).click()
   await expect(page.locator('.grid-proposal')).toHaveCount(0)
   expect(await page.locator('.grid-mark').count()).toBeGreaterThan(1)

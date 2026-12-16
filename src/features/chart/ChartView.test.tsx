@@ -32,6 +32,18 @@ describe('<ChartView />', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
+  it('colonne masquée : ni trait, ni poignée, et toucher la grille ne la déplace pas', () => {
+    const { container, viewport, onSelectColumn } = setup({ columnHidden: true })
+    expect(screen.queryByRole('slider', { name: 'Colonne en cours' })).not.toBeInTheDocument()
+    expect(container.querySelector('.col-line')).not.toBeInTheDocument()
+    expect(container.querySelector('.here-cell')).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /40 colonnes et 48 rangs\. Rang 1\.$/ })).toBeInTheDocument()
+    down(viewport, 1, 100, 100)
+    up(viewport, 1, 100, 100)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onSelectColumn).not.toHaveBeenCalled()
+  })
+
   it("décrit la grille et la position aux lecteurs d'écran", () => {
     setup()
     expect(screen.getByRole('img', { name: /40 colonnes et 48 rangs\. Rang 1, maille 1/ })).toBeInTheDocument()
@@ -327,6 +339,12 @@ describe('<ChartView />', () => {
       const { container } = setup()
       expect(container.querySelector('rect[fill="#bcdcff"]')).not.toBeNull()
       expect(container.querySelector('.run-count')).not.toBeNull()
+    })
+
+    it('laisse voir le symbole sous un marqueur moins opaque (retour QA)', () => {
+      const { container } = setup({ markers: DEMO_MARKERS.map((marker) => (marker.id === 'm1' ? { ...marker, opacity: 50 } : marker)) })
+      expect(container.querySelector('rect[fill="#bcdcff"]')).toHaveAttribute('fill-opacity', '0.5')
+      expect(container.querySelector('rect[fill="#ffc08a"]')).not.toHaveAttribute('fill-opacity')
     })
 
     it('masque les nombres quand on le demande', () => {

@@ -331,7 +331,12 @@ input::placeholder { color: #645d6e; opacity: 1; }
 .grid-overlay[data-mode='other'] .grid-lines path { stroke: #6b5f7a; opacity: .5; }
 .grid-overlay[data-mode='other'] .grid-frame { fill: none; stroke: #6b5f7a; stroke-width: 2; stroke-dasharray: 6 4; }
 .grid-name { position: absolute; transform: translateY(-100%); padding: 0 calc(6px / var(--page-scale, 1)); font-size: calc(12px / var(--page-scale, 1)); font-weight: 700; line-height: 1.5; color: #fff; background: #6b5f7a; border-radius: calc(6px / var(--page-scale, 1)); white-space: nowrap; pointer-events: none; }
-.grid-chips { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+/* La liste défile, le crayon reste fixé à sa droite (retour QA). */
+.grid-row { flex: none; display: flex; align-items: center; gap: 6px; }
+.grid-draw { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.05rem; padding: 0; cursor: pointer; }
+.grid-draw[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; }
+.grid-draw:disabled { opacity: .45; }
+.grid-chips { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .grid-chips::-webkit-scrollbar { display: none; }
 .grid-chips .chip { height: 36px; }
 .grid-chips .chip[aria-pressed='true'] { border: 2px solid var(--primary); background: #f1ecfa; color: var(--ink); }
@@ -341,7 +346,6 @@ input::placeholder { color: #645d6e; opacity: 1; }
 
 /* Conteneur de la grille suivie : la zone du PDF, zoomable, à hauteur fixe ; les notes restent dessous (règle 8). */
 .grid-zone { flex: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
-.grid-zone-draw { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, .92); font-size: 1.15rem; padding: 0; cursor: pointer; }
 .grid-zone-view { position: relative; display: flex; height: clamp(190px, 30vh, 300px); }
 .grid-mark { shape-rendering: crispEdges; }
 .grid-mark-lines { fill: none; stroke: #1f1a24; stroke-width: 1; stroke-opacity: .6; }

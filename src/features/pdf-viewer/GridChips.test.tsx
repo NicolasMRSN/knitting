@@ -9,11 +9,12 @@ const gridOf = (id: string, name: string): PageGrid => createPageGrid({ id, name
 const talon = gridOf('g1', 'Talon')
 const pied = gridOf('g2', 'Pied')
 
-function setup(props: { grids?: readonly PageGrid[]; activeId?: string; adding?: boolean; canAdd?: boolean } = {}) {
+function setup(props: { grids?: readonly PageGrid[]; activeId?: string; adding?: boolean; canAdd?: boolean; pencil?: { active: boolean; disabled: boolean } } = {}) {
   const callbacks = { onAdd: vi.fn(), onFollow: vi.fn(), onRename: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onLink: vi.fn(), onDone: vi.fn() }
+  const onToggle = vi.fn()
   const user = userEvent.setup()
-  render(<GridChips grids={props.grids ?? [talon, pied]} activeId={props.activeId ?? 'g1'} adding={props.adding ?? false} canAdd={props.canAdd ?? true} {...callbacks} />)
-  return { user, ...callbacks }
+  render(<GridChips grids={props.grids ?? [talon, pied]} activeId={props.activeId ?? 'g1'} adding={props.adding ?? false} canAdd={props.canAdd ?? true} {...(props.pencil ? { pencil: { ...props.pencil, onToggle } } : {})} {...callbacks} />)
+  return { user, onToggle, ...callbacks }
 }
 
 describe('<GridChips />', () => {
@@ -24,6 +25,29 @@ describe('<GridChips />', () => {
     expect(within(group).getByRole('button', { name: 'Pied' })).toHaveAttribute('aria-pressed', 'false')
     await user.click(within(group).getByRole('button', { name: /Ajouter une grille/ }))
     expect(onAdd).toHaveBeenCalledOnce()
+  })
+
+  it('le crayon suit « ＋ Grille », hors de la liste qui défile : il reste à l’écran quand les grilles sont nombreuses (retour QA)', async () => {
+    const { user, onToggle } = setup({ pencil: { active: false, disabled: false } })
+    const pencil = screen.getByRole('button', { name: 'Dessiner sur la grille' })
+    const group = screen.getByRole('group', { name: 'Grilles du patron' })
+    expect(group).not.toContainElement(pencil)
+    const add = screen.getByRole('button', { name: 'Ajouter une grille' })
+    expect(add.compareDocumentPosition(pencil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(pencil).toHaveAttribute('aria-pressed', 'false')
+    await user.click(pencil)
+    expect(onToggle).toHaveBeenCalledOnce()
+  })
+
+  it('le crayon dit quand on dessine, et se grise tant que la grille n’est pas affichée', () => {
+    setup({ pencil: { active: true, disabled: true } })
+    expect(screen.getByRole('button', { name: 'Dessiner sur la grille' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Dessiner sur la grille' })).toBeDisabled()
+  })
+
+  it('sans grille à gribouiller, pas de crayon', () => {
+    setup()
+    expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
   })
 
   it('ne propose pas d’ajouter une grille tant qu’aucun PDF n’est ouvert', () => {

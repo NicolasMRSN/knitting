@@ -21,6 +21,8 @@ interface GridChipsProps {
   readonly onLink: (id: string, otherId: string, linked: boolean) => void
   /** Corrige les rangs tricotés sur une grille. */
   readonly onDone: (id: string, done: number) => void
+  /** Le crayon de la grille affichée, fixé à droite de la liste ; absent tant qu'il n'y a pas de grille. */
+  readonly pencil?: { readonly active: boolean; readonly disabled: boolean; readonly onToggle: () => void }
 }
 
 interface GridSheetProps {
@@ -135,37 +137,54 @@ function GridSheet({ grid, others, followed, onFollow, onRename, onEdit, onRemov
 /**
  * Le bandeau des grilles du patron, au-dessus du conteneur : une pastille par grille (la suivie est signalée),
  * « ＋ Grille » pour en poser une autre (le seul endroit où l'on en ajoute). Toucher une autre grille la suit tout de suite (sans confirmation) ; toucher la grille suivie ouvre sa fiche
- * (renommer, régler le cadre, retirer).
+ * (renommer, régler le cadre, retirer). Le crayon est hors de la liste : elle défile, lui reste à l'écran.
  */
-export function GridChips({ grids, activeId, adding, canAdd, onAdd, onFollow, onRename, onEdit, onRemove, onLink, onDone }: GridChipsProps) {
+export function GridChips({ grids, activeId, adding, canAdd, onAdd, onFollow, onRename, onEdit, onRemove, onLink, onDone, pencil }: GridChipsProps) {
   const [openId, setOpenId] = useState<string | null>(null)
   const open = grids.find((grid) => grid.id === openId)
   const close = () => setOpenId(null)
 
   return (
     <>
-      <div className="grid-chips" role="group" aria-label="Grilles du patron">
-        {grids.map((grid) => (
+      <div className="grid-row">
+        <div className="grid-chips" role="group" aria-label="Grilles du patron">
+          {grids.map((grid) => (
+            <button
+              key={grid.id}
+              type="button"
+              className="chip"
+              aria-pressed={!adding && grid.id === activeId}
+              disabled={adding}
+              onClick={() => (grid.id === activeId ? setOpenId(grid.id) : onFollow(grid.id))}
+            >
+              {grid.link !== undefined && <span aria-hidden="true">🔗 </span>}
+              {grid.id === activeId ? `${grid.name} · suivie` : grid.name}
+              {grid.link !== undefined && <span className="visually-hidden">, liée</span>}
+            </button>
+          ))}
+          {adding ? (
+            <button type="button" className="chip" aria-pressed="true">
+              Nouvelle grille
+            </button>
+          ) : (
+            <button type="button" className="chip" aria-label="Ajouter une grille" disabled={!canAdd} onClick={onAdd}>
+              <span aria-hidden="true">＋ Grille</span>
+            </button>
+          )}
+        </div>
+        {pencil && (
           <button
-            key={grid.id}
             type="button"
-            className="chip"
-            aria-pressed={!adding && grid.id === activeId}
-            disabled={adding}
-            onClick={() => (grid.id === activeId ? setOpenId(grid.id) : onFollow(grid.id))}
+            className="grid-draw"
+            aria-label="Dessiner sur la grille"
+            aria-pressed={pencil.active}
+            disabled={pencil.disabled}
+            onClick={pencil.onToggle}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && pencil.active) pencil.onToggle()
+            }}
           >
-            {grid.link !== undefined && <span aria-hidden="true">🔗 </span>}
-            {grid.id === activeId ? `${grid.name} · suivie` : grid.name}
-            {grid.link !== undefined && <span className="visually-hidden">, liée</span>}
-          </button>
-        ))}
-        {adding ? (
-          <button type="button" className="chip" aria-pressed="true">
-            Nouvelle grille
-          </button>
-        ) : (
-          <button type="button" className="chip" aria-label="Ajouter une grille" disabled={!canAdd} onClick={onAdd}>
-            <span aria-hidden="true">＋ Grille</span>
+            <span aria-hidden="true">✏️</span>
           </button>
         )}
       </div>

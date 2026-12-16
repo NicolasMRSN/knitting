@@ -27,16 +27,18 @@ interface Options {
   columnHidden?: boolean
   rowMode?: RowMarkerMode
   colors?: MarkerColors
+  drawing?: boolean
 }
 
-function setup({ grid: shown = grid, stitch = 1,showRuns = true, onCell, ink, proposal, rowMode, colors, columnHidden = false }: Options = {}) {
+function setup({ grid: shown = grid, stitch = 1,showRuns = true, onCell, ink, proposal, rowMode, colors, columnHidden = false, drawing = false }: Options = {}) {
   const handle = fakeHandle(4)
   const onStitch = vi.fn()
+  const onDrawingEnd = vi.fn()
   const user = userEvent.setup()
   const view = render(
-    <GridZone handle={handle} grid={shown} stitch={stitch}showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} {...(rowMode ? { rowMode } : {})} {...(colors ? { colors } : {})} columnHidden={columnHidden} />,
+    <GridZone handle={handle} grid={shown} stitch={stitch}showRuns={showRuns} onStitch={onStitch} {...(onCell ? { onCell } : {})} {...(ink ? { ink } : {})} {...(proposal ? { proposal } : {})} {...(rowMode ? { rowMode } : {})} {...(colors ? { colors } : {})} columnHidden={columnHidden} drawing={drawing} onDrawingEnd={onDrawingEnd} />,
   )
-  return { user, handle, onStitch, ...view }
+  return { user, handle, onStitch, onDrawingEnd, ...view }
 }
 
 const pageShown = () => waitFor(() => expect(screen.getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
@@ -255,24 +257,30 @@ describe('<GridZone />', () => {
       clearPage: vi.fn(async () => undefined),
     })
 
-    it('sans trait à porter (pas de calque), pas de bouton de dessin', () => {
-      setup()
-      expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
+    it('sans trait à porter (pas de calque), pas d’outils de dessin', () => {
+      setup({ drawing: true })
+      expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
     })
 
-    it('le crayon ouvre les outils de dessin, et les referme', async () => {
-      const { user } = setup({ ink: makeInk() })
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+    it('le crayon n’est plus posé sur la grille : il est à côté de la liste des grilles (retour QA)', () => {
+      setup({ ink: makeInk() })
+      expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+    })
+
+    it('en dessin, les outils sont sous la grille ; « Terminer » et Échap les referment', async () => {
+      const { user, onDrawingEnd } = setup({ ink: makeInk(), drawing: true })
       expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Terminer le dessin' }))
-      expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+      expect(onDrawingEnd).toHaveBeenCalledOnce()
+      await user.keyboard('{Escape}')
+      expect(onDrawingEnd).toHaveBeenCalledTimes(2)
     })
 
     it('un trait tracé ici est enregistré sur la page de la grille, et ne déplace pas la colonne', async () => {
       const ink = makeInk()
-      const { user, onStitch } = setup({ ink })
+      const { onStitch } = setup({ ink, drawing: true })
       await pageShown()
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
       const surface = screen.getByTestId('notes-surface')
       fireEvent.pointerDown(surface, { pointerId: 1, clientX: 150, clientY: 200, button: 0 })
       fireEvent.pointerMove(surface, { pointerId: 1, clientX: 220, clientY: 260 })
@@ -284,8 +292,7 @@ describe('<GridZone />', () => {
 
     it('annuler et tout effacer concernent la page de la grille', async () => {
       const ink = makeInk()
-      const { user } = setup({ ink: { ...ink, strokes: [{ id: 's', documentId: 'd1', page: 2, kind: 'pen', size: 'medium', color: '#d3334f', points: [{ x: 0.5, y: 0.5 }], zone: 'zone', createdAt: 1 }] } })
-      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+      const { user } = setup({ ink: { ...ink, strokes: [{ id: 's', documentId: 'd1', page: 2, kind: 'pen', size: 'medium', color: '#d3334f', points: [{ x: 0.5, y: 0.5 }], zone: 'zone', createdAt: 1 }] }, drawing: true })
       await user.click(screen.getByRole('button', { name: 'Annuler le dernier trait' }))
       expect(ink.undo).toHaveBeenCalledWith(2)
     })

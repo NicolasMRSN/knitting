@@ -94,6 +94,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   const [paintColor, setPaintColor] = useState<string>(MARK_COLORS[0])
   // La grille qu'on colore : n'importe laquelle du patron, pas forcément la suivie (la suivie par défaut).
   const [paintGridId, setPaintGridId] = useState<string | undefined>(undefined)
+  // On gribouille sur la grille du PDF : le crayon est dans le bandeau des grilles, les outils sous la grille.
+  const [drawing, setDrawing] = useState(false)
   const magic = useMagicEditor({
     chart: DEMO_CHART,
     markers: project?.markers ?? NO_MARKERS,
@@ -207,6 +209,7 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
   const startNewGrid = () => {
     if (notesSize === 'min') setNotesSize('small')
     setActiveClipId(null)
+    setDrawing(false)
     gridSetup.start()
   }
   // Un compteur attaché à une grille ne demande rien sur un rang tricoté ailleurs.
@@ -265,6 +268,7 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             aria-label="Marqueurs magiques"
             onClick={() => {
               setPaintGridId(undefined)
+              setDrawing(false)
               setMagicOpen(!anyMagicOpen)
             }}
           >
@@ -336,6 +340,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           canAdd={pdf.handle !== null}
           onAdd={startNewGrid}
           onFollow={(id) => {
+            // Chaque grille a ses gribouillis : en changer referme les outils, pour qu'un appui ne trace pas un point.
+            setDrawing(false)
             change((current, at) => followPageGrid(current, id, at))
           }}
           onRename={(id, name) => change((current, at) => updatePageGrid(current, id, { name }, at))}
@@ -343,11 +349,13 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
             const grid = grids.find((candidate) => candidate.id === id)
             if (!grid) return
             showGrid(grid)
+            setDrawing(false)
             gridSetup.edit(grid)
           }}
           onRemove={(id) => change((current, at) => removePageGrid(current, id, at))}
           onLink={(id, otherId, linked) => change((current, at) => linkPageGrids(current, id, otherId, linked, at))}
           onDone={(id, done) => change((current, at) => setPageGridDone(current, id, done, at))}
+          {...(shownGrid ? { pencil: { active: drawing, disabled: settingUp || !zoneHandle, onToggle: () => setDrawing(!drawing) } } : {})}
         />
       )}
       {zoneStatus === 'error' && shownGrid && (
@@ -374,6 +382,8 @@ export function Tracker({ repository, documentRepository, pdfEngine, projectId, 
           markOpacity={project.markOpacity}
           onStitch={setStitch}
           ink={zoneInk}
+          drawing={drawing}
+          onDrawingEnd={() => setDrawing(false)}
           {...(paintOpen
             ? {
                 onCell: (cellRow: number, column: number) => {

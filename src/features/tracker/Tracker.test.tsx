@@ -755,7 +755,7 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
         fireEvent.pointerUp(surface, { pointerId: 1, clientX: 220, clientY: 260 })
       }
 
-      await user.click(within(zone).getByRole('button', { name: 'Dessiner sur la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
       scribble(within(zone).getByTestId('notes-surface'))
       await user.click(within(zone).getByRole('button', { name: 'Terminer le dessin' }))
       await user.click(within(notes).getByRole('button', { name: 'Options des notes' }))
@@ -772,6 +772,47 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       expect(within(notes).getByTestId('notes-surface').querySelectorAll('.notes-ink path')).toHaveLength(1)
     })
 
+    it('le crayon, à côté de la liste des grilles, ouvre et referme les outils ; 🪄 arrête le dessin (retour QA)', async () => {
+      const { user } = await openWithPdf(1)
+      expect(screen.queryByRole('button', { name: 'Dessiner sur la grille' })).not.toBeInTheDocument()
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      const pencil = screen.getByRole('button', { name: 'Dessiner sur la grille' })
+      const tools = () => screen.queryByRole('toolbar', { name: 'Outils de dessin' })
+
+      await user.click(pencil)
+      expect(pencil).toHaveAttribute('aria-pressed', 'true')
+      expect(tools()).toBeInTheDocument()
+      await user.click(pencil)
+      expect(pencil).toHaveAttribute('aria-pressed', 'false')
+      expect(tools()).not.toBeInTheDocument()
+
+      await user.click(pencil)
+      await user.keyboard('{Escape}')
+      expect(tools()).not.toBeInTheDocument()
+
+      await user.click(pencil)
+      await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+      expect(tools()).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Marqueurs magiques' }))
+      expect(screen.getByRole('button', { name: 'Dessiner sur la grille' })).toHaveAttribute('aria-pressed', 'false')
+      expect(tools()).not.toBeInTheDocument()
+    })
+
+    it('changer de grille referme les outils : un appui place la colonne, il ne trace pas un point', async () => {
+      const { user } = await openWithPdf(1)
+      await addGrid(user)
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
+      await addGrid(user, 'Ajouter une grille')
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
+      expect(screen.getByRole('toolbar', { name: 'Outils de dessin' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Grille 2' }))
+      await screen.findByRole('region', { name: 'Grille suivie : Grille 2' })
+      expect(screen.queryByRole('toolbar', { name: 'Outils de dessin' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Dessiner sur la grille' })).toHaveAttribute('aria-pressed', 'false')
+    })
+
     it('chaque grille garde ses gribouillis : un trait fait sur l’une ne se retrouve pas sur l’autre', async () => {
       const documents = new MemoryDocumentRepository()
       const { user } = await openWithPdf(1, documents)
@@ -783,7 +824,7 @@ describe('<Tracker /> — patron écrit (sans grille)', () => {
       // Sur la grille 1 : un trait.
       const first = await screen.findByRole('region', { name: 'Grille suivie : Grille 1' })
       await waitFor(() => expect(within(first).getByTestId('notes-surface').querySelector('.notes-page')).toBeInTheDocument())
-      await user.click(within(first).getByRole('button', { name: 'Dessiner sur la grille' }))
+      await user.click(screen.getByRole('button', { name: 'Dessiner sur la grille' }))
       const surface = within(first).getByTestId('notes-surface')
       fireEvent.pointerDown(surface, { pointerId: 1, clientX: 150, clientY: 200, button: 0 })
       fireEvent.pointerMove(surface, { pointerId: 1, clientX: 220, clientY: 260 })

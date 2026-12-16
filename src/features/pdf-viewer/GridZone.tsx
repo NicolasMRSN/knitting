@@ -25,8 +25,11 @@ interface GridZoneProps {
   /** Les suites de plus de 3 cases colorées portent leur nombre. */
   readonly showRuns: boolean
   readonly onStitch: (stitch: number, offset?: number) => void
-  /** Les gribouillis de cette fenêtre (ceux de la fenêtre seulement : l'aperçu du bas a les siens) ; sans eux, pas de crayon. */
+  /** Les gribouillis de cette fenêtre (ceux de la fenêtre seulement : l'aperçu du bas a les siens) ; sans eux, pas de dessin. */
   readonly ink?: PatternInk
+  /** On gribouille sur la grille ; le crayon qui l'ouvre est dans le bandeau des grilles, au-dessus. */
+  readonly drawing?: boolean
+  readonly onDrawingEnd?: () => void
   /** Présent en coloriage : toucher une case la colore (au lieu de déplacer la colonne). */
   readonly onCell?: (row: number, column: number) => void
   /** Cases proposées par la reconnaissance des cases semblables, dans la couleur choisie, en attendant d'être validées. */
@@ -40,13 +43,12 @@ interface GridZoneProps {
  * trouve la grille suivie, dans un conteneur zoomable, avec le rang surligné, la colonne marquée et les
  * cases colorées. Toucher une case place la colonne dessus ; les flèches ▶ ◀ sont dans la rangée de rang, juste dessous.
  */
-export function GridZone({ handle, grid, stitch, offset, columnHidden = false, rowMode, colors, showRuns, onStitch, onCell, ink, proposal, markOpacity }: GridZoneProps) {
+export function GridZone({ handle, grid, stitch, offset, columnHidden = false, rowMode, colors, showRuns, onStitch, onCell, ink, drawing = false, onDrawingEnd, proposal, markOpacity }: GridZoneProps) {
   const { box, marks } = grid
   // Même identité tant que le cadre ne bouge pas : la page n'est pas redessinée à chaque rang.
   const region = useMemo(() => gridRegion(box), [box])
   const local = inRegion(grid, region)
   const viewRef = useRef<PageViewHandle>(null)
-  const [drawing, setDrawing] = useState(false)
   const [inkSettings, setInkSettings] = useState<InkSettings>(DEFAULT_INK)
   // Avec la main, on ne dessine pas : un doigt déplace la page.
   const { tool } = inkSettings
@@ -82,7 +84,7 @@ export function GridZone({ handle, grid, stitch, offset, columnHidden = false, r
       className="grid-zone"
       aria-label={`${onCell ? 'Grille à colorier' : 'Grille suivie'} : ${grid.name}`}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && drawing) setDrawing(false)
+        if (event.key === 'Escape' && drawing) onDrawingEnd?.()
       }}
     >
       <div className="grid-zone-view">
@@ -121,11 +123,6 @@ export function GridZone({ handle, grid, stitch, offset, columnHidden = false, r
             )
           }
         />
-        {ink && !drawing && !onCell && (
-          <button type="button" className="grid-zone-draw" aria-label="Dessiner sur la grille" onClick={() => setDrawing(true)}>
-            <span aria-hidden="true">✏️</span>
-          </button>
-        )}
       </div>
       {drawing && ink && (
         <InkBar
@@ -135,7 +132,7 @@ export function GridZone({ handle, grid, stitch, offset, columnHidden = false, r
           onChange={setInkSettings}
           onUndo={() => void ink.undo(grid.page)}
           onClear={() => void ink.clearPage(grid.page)}
-          onDone={() => setDrawing(false)}
+          onDone={() => onDrawingEnd?.()}
         />
       )}
     </section>
